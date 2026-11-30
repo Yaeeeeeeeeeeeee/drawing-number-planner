@@ -78,6 +78,7 @@ jobs:
           }
           & $compiler "/DPackageRoot=$((Resolve-Path Comprehensive-Windows).Path)" "/DInstallerOutput=$((Resolve-Path installer).Path)" scripts/comprehensive-windows-installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Chinese installer compilation failed' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath "installer/图号规划器-Windows-x64-安装包.exe" | ForEach-Object { Write-Host "Installer EXE SHA256 $($_.Hash)" }
           & ./scripts/verify-p4-chinese-installer.ps1 -SetupPath 'installer/图号规划器-Windows-x64-安装包.exe' -OutputDirectory 'installer'
       - name: Refuse sample-bearing target without deleting its files
         shell: pwsh

@@ -99,12 +99,12 @@ module.exports = async function verifyV41V42({ page, app, legacy, evidence, writ
   const historical = (await get(`/api/drawings?keyword=${encodeURIComponent(historicalCode)}`)).items.find(row => row.fullCode === historicalCode);
   assert.ok(historical && historical.origin === 'historical');
 
-  // Six actions, two groups, one row; only the toolbar scrolls at the narrow viewport.
+  // Seven controls, two groups, one row; only the toolbar scrolls at the narrow viewport.
   await page.getByRole('button',{name:'全选已加载文件',exact:true}).click();
   const toolbar = page.getByRole('region', { name: 'PDF 索引管理', exact: true });
-  assert.deepEqual(await toolbar.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['全选', '取消选择', '人工归纳', '排除所选文件', '恢复所选文件', '移除文件记录']);
+  assert.deepEqual(await toolbar.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['全选已加载文件', '清空全部选择', '查看已选文件', '人工归纳', '排除所选文件', '恢复所选文件', '移除文件记录']);
   assert.ok(await toolbar.getByRole('button').evaluateAll(buttons => buttons.every(button => !button.textContent.trim() && button.title === button.getAttribute('aria-label'))));
-  assert.deepEqual(await toolbar.getByRole('group').evaluateAll(groups=>groups.map(group=>group.querySelectorAll('button').length).filter(count=>count>0)),[3,3]);
+  assert.deepEqual(await toolbar.getByRole('group').evaluateAll(groups=>groups.map(group=>group.querySelectorAll('button').length).filter(count=>count>0)),[3,4]);
   assert.equal(await page.getByRole('button', { name: '恢复默认表格布局', exact: true }).count(), 1);
   const toolbarGeometry = [];
   for (const width of [1920, 720]) {
@@ -115,7 +115,7 @@ module.exports = async function verifyV41V42({ page, app, legacy, evidence, writ
     });
     console.log('V42 toolbar geometry', JSON.stringify(geometry));
     assert.ok(geometry.buttons.every(button => button.height >= 32 && button.height <= 36 && button.nowrap === 'nowrap'));
-    assert.ok(Math.max(...geometry.buttons.map(button => button.y)) - Math.min(...geometry.buttons.map(button => button.y)) < 2, 'All six buttons must remain on one row');
+    assert.ok(Math.max(...geometry.buttons.map(button => button.y)) - Math.min(...geometry.buttons.map(button => button.y)) < 2, 'All seven buttons must remain on one row');
     assert.ok(geometry.pageOverflow <= 1, 'Narrow toolbar must not overflow the page');
     if (width === 720) { assert.ok(geometry.scrollWidth >= geometry.clientWidth); assert.equal(geometry.overflowX, 'auto'); await toolbar.evaluate(element => { element.scrollLeft = element.scrollWidth; }); }
     toolbarGeometry.push(geometry);
