@@ -175,6 +175,7 @@ test('drains a blocked file read before retry and starts the replacement child o
     await nav.getByRole('button', {name: 'PDF 文件中心', exact: true}).click();
 
     const cancelling = await waitForBlocked();
+    await page.locator('[popovertarget="pdf-scan-status"]').click();
     await page.getByRole('button', {name: '取消扫描', exact: true}).click();
     await expect(page.getByText('资料库扫描：停止中', {exact: true})).toBeVisible();
     const stillRunning = await startScan();
@@ -193,7 +194,6 @@ test('drains a blocked file read before retry and starts the replacement child o
     const blockedWithoutProgressMs = Date.now() - sawTimeout.at;
     const timeoutOwner = (await state()).active;
     expect(timeoutOwner).toMatchObject({ taskId: timeout.id, status: 'stopping' });
-    await page.locator('[popovertarget="pdf-scan-status"]').click();
     const scanProgress = page.getByRole('status', { name: '扫描任务进度' });
     await expect(scanProgress.getByText(/扫描超时，正在等待读取结束/)).toBeVisible();
     await page.screenshot({path: join(output, 'timeout-draining.png')});
@@ -224,6 +224,7 @@ test('drains a blocked file read before retry and starts the replacement child o
     expect(preflightOwner).toMatchObject({
       source: 'product', productId: product.id, taskId: abandoned.id, progress: {phase: 'checking-directories'},
     });
+    if (!await page.locator('#pdf-scan-status').isVisible()) await page.locator('[popovertarget="pdf-scan-status"]').click();
     await expect(page.getByText('当前型号扫描：准备扫描', {exact: true})).toBeVisible();
     await expect(page.getByText(/正在检查目录 · 已处理/)).toBeVisible();
     await expect(page.getByRole('button', {name: '取消扫描', exact: true})).toBeEnabled();

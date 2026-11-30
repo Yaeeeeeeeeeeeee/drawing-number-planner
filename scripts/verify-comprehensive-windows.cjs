@@ -64,7 +64,17 @@ async function launch(){
  app.process().stdout?.on('data',d=>record('stdout',d));app.process().stderr?.on('data',d=>record('stderr',d));app.process().on('exit',(code,signal)=>record('exit',JSON.stringify({code,signal})));app.on('console',message=>record('main-console',message.text()));app.on('window',page=>{record('window',page.url());page.on('console',m=>record('renderer-'+m.type(),m.text()));page.on('pageerror',e=>record('renderer-error',e.stack||e.message));});
  record('pid',app.process().pid);activeApp=app;return app;
 }
-async function ready(app,dialog){try{const page=await waitForNativeDesktopWindow(app,dialog);await page.getByRole('heading',{name:'图号规划',exact:true}).waitFor({timeout:45000});return page;}catch(error){await captureFailure(app,app.__verificationLabel,error);throw error;}}
+async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog);
+ let businessWindow;
+ await expect.poll(async()=>{
+   for(const candidate of app.windows()){
+     if(!candidate.isClosed() && await candidate.getByRole('heading',{name:'图号规划',exact:true}).isVisible().catch(()=>false)){
+       businessWindow=candidate;return true;
+     }
+   }
+   return false;
+ },{timeout:45000}).toBe(true);
+ return businessWindow;}catch(error){await captureFailure(app,app.__verificationLabel,error);throw error;}}
 (async()=>{
  fs.mkdirSync(evidence,{recursive:true});assert.equal(fs.existsSync(profileHome),false,'Refuse to touch any pre-existing runner/user production profile');
  const version=JSON.parse(fs.readFileSync(path.join(appRoot,'acceptance-version.json'),'utf8'));assert.equal(version.revision,report.revision);assert.equal(version.schemaVersion,require(path.join(appRoot,'initialize-empty-acceptance.cjs')).CURRENT_SCHEMA_VERSION);assert.equal(version.applicationVersion,JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8')).version);assert.equal(JSON.parse(fs.readFileSync(path.join(appRoot,'package.json'),'utf8')).version,version.applicationVersion);assert.equal(version.bundledSample,false);assert.equal(fs.existsSync(path.join(appRoot,'acceptance-seed')),false);
@@ -75,6 +85,19 @@ async function ready(app,dialog){try{const page=await waitForNativeDesktopWindow
   assert.deepEqual(fs.readFileSync(path.join(legacy,'settings.json')),settingsBefore);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const native=await app.evaluate(({BrowserWindow,Menu})=>{const w=BrowserWindow.getAllWindows()[0];return{isolated:w.webContents.getLastWebPreferences().contextIsolation,sandbox:w.webContents.getLastWebPreferences().sandbox,nodeIntegration:w.webContents.getLastWebPreferences().nodeIntegration,recovery:Menu.getApplicationMenu().items[0].submenu.items.some(i=>i.label==='安全恢复')};});assert.deepEqual(native,{isolated:true,sandbox:true,nodeIntegration:false,recovery:true});report.native=native;
+  await go(page,'PDF 文件中心');
+  await page.getByRole('button',{name:'筛选',exact:true}).click();
+  const filters=page.getByRole('complementary',{name:'PDF 筛选'});
+  for(const field of ['产品类目','产品型号','资料批次筛选']) await filters.getByLabel(field,{exact:true}).waitFor();
+  await filters.getByRole('button',{name:'关闭',exact:true}).click();
+  const bulk=page.getByRole('region',{name:'PDF 索引管理'});
+  await bulk.getByRole('button',{name:'清空全部选择'}).waitFor();
+  await page.locator('[popovertarget="pdf-scan-status"]').click();
+  await expect(page.locator('#pdf-scan-status')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#pdf-scan-status')).toBeHidden();
+  await page.screenshot({path:path.join(evidence,'Windows-PDF-round2.png')});
+  fs.writeFileSync(path.join(evidence,'installed-pdf-round2.json'),JSON.stringify({revision:report.revision,installedExecutable:executable,passed:true}));
   for(const [width,height]of [[3840,2160],[2560,1440],[1920,1080],[1366,768],[720,600]]){
    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),[width,height]);
    await page.waitForTimeout(200);
