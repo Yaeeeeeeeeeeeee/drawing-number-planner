@@ -195,6 +195,8 @@ export interface PdfScanSummaryView {
 export interface PdfFileFiltersView extends Record<string,string|number|undefined> {
   keywordIn?: 'file-name-or-code';
   materialBatchId?:number;
+  filterProductId?: number;
+  filterCategory?: string;
   navigationMaterialBatchId?:number;
   modifiedFrom?:string;
   modifiedTo?:string;

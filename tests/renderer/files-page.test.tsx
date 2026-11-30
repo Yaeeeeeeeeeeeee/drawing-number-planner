@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../src/renderer/data/client';
@@ -132,7 +132,7 @@ describe('FilesPage', () => {
     fireEvent.click(screen.getByRole('button',{name:'待关联产品'}));
     await screen.findAllByText('冰柜 · ZC100',{selector:'.file-product strong'});
     release({workspaceRoot:'X:\\Library',configured:true,available:true});
-    fireEvent.click(screen.getByText('详细信息'));
+    fireEvent.click(screen.getByRole('button',{name:'详细信息'}));
     expect(await screen.findByDisplayValue('X:\\Library')).toBeVisible();
     expect(await screen.findByRole('button',{name:'产品 SKDZC100JP · ZC100'})).toBeVisible();
   });
@@ -166,6 +166,20 @@ describe('FilesPage', () => {
       fireEvent.click(screen.getByRole('button', {name:`复制 ${file.fileName} 的完整相对路径`}));
       await screen.findByText('已复制');
       expect(writeText).toHaveBeenCalledWith(file.relativePath);
+      fireEvent.click(screen.getByRole('button',{name:'关闭成功提示'}));
+      expect(screen.queryByText('已复制')).toBeNull();
+      vi.useFakeTimers();
+      try {
+        const copy=screen.getByRole('button',{name:`复制 ${file.fileName} 的完整相对路径`});
+        await act(async()=>{ fireEvent.click(copy); });
+        act(()=>vi.advanceTimersByTime(4000));
+        await act(async()=>{ fireEvent.click(copy); });
+        act(()=>vi.advanceTimersByTime(4999));
+        expect(screen.getAllByText('已复制')).toHaveLength(1);
+        act(()=>vi.advanceTimersByTime(1));
+        expect(screen.queryByText('已复制')).toBeNull();
+      } finally { vi.useRealTimers(); }
+
       expect(screen.queryByText('文件详情：')).not.toBeInTheDocument();
     } finally {
       if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
@@ -221,7 +235,7 @@ describe('FilesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: `打开 ${file.fileName} 的位置` }));
     await waitFor(() => expect(showFileInFolder).toHaveBeenCalledWith(file.id));
     expect(screen.getByRole('button', { name: `打开 ${missing.fileName} 的位置` })).toBeDisabled();
-    expect(screen.getByText('上次扫描：缺失',{selector:'.presence-label'})).toBeVisible();
+    expect(screen.getByText('缺失',{selector:'.presence-label'})).toBeVisible();
   });
 
   it('shows the desktop-only browser message without calling the API', async () => {
@@ -260,7 +274,7 @@ describe('FilesPage', () => {
     let release!: (value: Awaited<ReturnType<ReturnType<typeof apiFixture>['scanPdfFiles']>>) => void;
     const api = apiFixture(true); api.scanPdfFiles.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     render(<FilesPage api={api as never} />); await screen.findByDisplayValue('X:\\Library');
-    fireEvent.click(screen.getByText('详细信息'));
+    fireEvent.click(screen.getByRole('button',{name:'详细信息'}));
     fireEvent.click(screen.getByRole('button', { name: '扫描资料库' }));
     expect(screen.getByRole('button', { name: '扫描中…' })).toBeDisabled();
     release({ total: 4, matched: 2, pending: 1, historicalRegistered: 1, unmatched: 1, conflict: 0,
@@ -300,7 +314,7 @@ describe('FilesPage', () => {
   it('separates current library state from this scan changes and expands grouped details in place', async () => {
     const api = apiFixture(true); render(<FilesPage api={api as never} />);
     await screen.findByDisplayValue('X:\\Library');
-    fireEvent.click(screen.getByText('详细信息'));
+    fireEvent.click(screen.getByRole('button',{name:'详细信息'}));
     fireEvent.click(screen.getByRole('button', { name: '扫描资料库' }));
 
     expect(await screen.findByText('当前索引统计')).toBeVisible();
@@ -336,7 +350,7 @@ describe('FilesPage', () => {
     render(<FilesPage api={api as never} />);
     await screen.findByDisplayValue('X:\\Library');
 
-    fireEvent.click(screen.getByText('详细信息'));
+    fireEvent.click(screen.getByRole('button',{name:'详细信息'}));
     fireEvent.click(screen.getByRole('button', { name: '扫描资料库' }));
 
     fireEvent.click(screen.getByRole('button',{name:'展开产品 SKDZC100JP · ZC100'}));
@@ -459,7 +473,7 @@ describe('FilesPage', () => {
 
     await waitFor(() => expect(api.searchPdfFiles).toHaveBeenNthCalledWith(3, expect.not.objectContaining({ materialBatchId: 2 })));
     expect(screen.getByRole('button',{name:'全部文件'})).toHaveAttribute('aria-current','page');
-    fireEvent.click(screen.getByText('详细信息'));
+    fireEvent.click(screen.getByRole('button',{name:'详细信息'}));
     fireEvent.click(screen.getByRole('button', { name: '扫描资料库' }));
     expect(await screen.findByRole('button', { name: '批次 重扫批次' })).toBeVisible();
     expect(screen.getByText('rebuilt', { selector: '.file-primary' })).toBeVisible();
@@ -548,7 +562,7 @@ it('labels the latest automatic product scan without replacing global navigation
   api.getLatestFileScan.mockResolvedValue({id:12,currentTotal:2,completedAt:'2026-10-30',added:1,missing:0,moved:0,changed:0,unchanged:1,scope});
   Object.assign(api,{getPdfFileNavigation:vi.fn().mockResolvedValue({total:500,unassociatedProducts:0,categories:[],products:[],batches:[]})});
   api.getFileScanChanges.mockResolvedValue({scan:{id:12,currentTotal:2,completedAt:'2026-10-30',added:1,missing:0,moved:0,changed:0,unchanged:1,scope},changes:{added:[],missing:[],changed:[]}});
-  render(<FilesPage api={api as never}/>);await screen.findByDisplayValue('X:\\Library');fireEvent.click(screen.getByText('详细信息'));
+  render(<FilesPage api={api as never}/>);await screen.findByDisplayValue('X:\\Library');fireEvent.click(screen.getByRole('button',{name:'详细信息'}));
   expect(await screen.findByText('本次扫描范围：产品目录 · SAMKYO/冰柜/ZC100')).toBeVisible();
   expect(screen.getByText('产品范围索引统计')).toBeVisible();expect(screen.getByText('2 个所选产品范围 PDF 索引')).toBeVisible();
   expect(screen.getByText('目录索引 500')).toBeVisible();expect(screen.getByRole('checkbox',{name:`选择 ${file.fileName}`})).toBeVisible();
@@ -576,7 +590,7 @@ describe('PDF quick filters and scan scope',()=>{
     Object.assign(api,{packaging:{scanProduct},getPdfFileNavigation});
     render(<FilesPage api={api as never} initialTarget={{productId:9}}/>);await screen.findByText('目录索引 4');
     fireEvent.click(screen.getByRole('button',{name:'筛选'}));
-    fireEvent.change(screen.getByLabelText('资料批次筛选'),{target:{value:'2'}});
+    fireEvent.change(screen.getByLabelText('产品型号',{selector:'select'}),{target:{value:'9'}});fireEvent.change(screen.getByLabelText('资料批次筛选'),{target:{value:'2'}});
     fireEvent.change(screen.getByLabelText('文件变更日期从'),{target:{value:'2026-11-01'}});fireEvent.change(screen.getByLabelText('文件变更日期至'),{target:{value:'2026-11-02'}});
 
     const dates={modifiedFrom:new Date(2026,10,1,0,0,0,0).toISOString(),modifiedTo:new Date(2026,10,2,23,59,59,999).toISOString(),materialBatchId:2};
@@ -612,7 +626,8 @@ describe('PDF quick filters and scan scope',()=>{
     const scan = await screen.findByRole('button', { name: '扫描当前型号' });
     await waitFor(() => expect(scan).toBeEnabled());
     fireEvent.click(scan);
-    fireEvent.click(await screen.findByRole('button', { name: '取消扫描' }));
+    fireEvent.click(await screen.findByRole('button',{name:'扫描进行中'}));
+    fireEvent.click(await screen.findByText('取消扫描', { selector:'button' }));
     await screen.findByText('当前型号扫描：停止中');
     expect(scan).toBeDisabled();
     expect(cancelLocalTask).toHaveBeenCalledWith('task');
@@ -639,7 +654,7 @@ describe('PDF quick filters and scan scope',()=>{
   });
   it('clears a detailed batch filter after the batch index was explicitly cleared',async()=>{
     const api=apiFixture(true);render(<FilesPage api={api as never}/>);await screen.findByDisplayValue('X:\\Library');
-    fireEvent.click(screen.getByRole('button',{name:'筛选'}));fireEvent.change(screen.getByLabelText('资料批次筛选'),{target:{value:'2'}});
+    fireEvent.click(screen.getByRole('button',{name:'筛选'}));fireEvent.change(screen.getByLabelText('产品型号',{selector:'select'}),{target:{value:'9'}});fireEvent.change(screen.getByLabelText('资料批次筛选'),{target:{value:'2'}});
     await waitFor(()=>expect(api.searchPdfFiles).toHaveBeenLastCalledWith(expect.objectContaining({materialBatchId:2})));
     fireEvent.click(screen.getByRole('button',{name:'清空资料库索引'}));fireEvent.click(await screen.findByRole('button',{name:'继续'}));fireEvent.change(screen.getByLabelText('确认短语'),{target:{value:'清空资料库索引'}});fireEvent.click(screen.getByRole('button',{name:'确认清空资料库索引'}));
     await waitFor(()=>expect(api.searchPdfFiles).toHaveBeenLastCalledWith(expect.not.objectContaining({materialBatchId:2})));
@@ -651,14 +666,14 @@ it('keeps successful PDF metadata and files when products fail, and retries with
  const api=apiFixture(true);api.listProducts.mockRejectedValueOnce(new Error('产品资料离线'));render(<FilesPage api={api as never}/>);
  expect(await screen.findByRole('alert')).toHaveTextContent('产品资料离线');expect(await screen.findByText('02.0404.010.0401001-LOGO',{selector:'.file-primary'})).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'筛选'}));fireEvent.change(screen.getByLabelText('文件关键词'),{target:{value:'保留条件'}});
- expect(screen.getByRole('option',{name:/20260309/})).toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'重试 PDF 辅助资料'}));
+ expect(screen.getByLabelText('资料批次筛选')).toHaveTextContent('全部批次');fireEvent.click(screen.getByRole('button',{name:'重试 PDF 辅助资料'}));
  await waitFor(()=>expect(screen.queryByRole('alert')).not.toBeInTheDocument());expect(screen.getByLabelText('文件关键词')).toHaveValue('保留条件');expect(screen.getByRole('button',{name:'产品 SKDZC100JP · ZC100'})).toBeVisible();
 });
 
 it('retains PDF catalog and counts after a failed refresh and retries without clearing root drafts',async()=>{
  const api={...apiFixture(true),getPdfFileNavigation:vi.fn().mockResolvedValue({total:4,unassociatedProducts:0,categories:[],products:[],batches:[]}),getDrawingNavigation:vi.fn().mockResolvedValue({batches:[]})};
  const view=render(<FilesPage api={api as never}/>);await screen.findByRole('button',{name:'产品 SKDZC100JP · ZC100'});
- fireEvent.click(screen.getByText('详细信息'));const input=screen.getByDisplayValue('X:\\Library');fireEvent.change(input,{target:{value:'未保存的根目录'}});
+ fireEvent.click(screen.getByRole('button',{name:'详细信息'}));const input=screen.getByDisplayValue('X:\\Library');fireEvent.change(input,{target:{value:'未保存的根目录'}});
  view.rerender(<FilesPage api={api as never} active={false}/>);api.listProducts.mockRejectedValueOnce(new Error('目录离线'));api.listMaterialBatches.mockRejectedValueOnce(new Error('批次离线'));api.getDrawingNavigation.mockRejectedValueOnce(new Error('图号导航离线'));api.getPdfFileNavigation.mockRejectedValue(new Error('统计离线'));
  view.rerender(<FilesPage api={api as never}/>);expect(await screen.findByRole('alert')).toHaveTextContent('目录离线');expect(screen.getByRole('button',{name:'产品 SKDZC100JP · ZC100'})).toBeVisible();expect(input).toHaveValue('未保存的根目录');expect(screen.getByText('目录索引 4')).toBeVisible();
  api.getPdfFileNavigation.mockResolvedValue({total:4,unassociatedProducts:0,categories:[],products:[],batches:[]});fireEvent.click(screen.getByRole('button',{name:'重试 PDF 辅助资料'}));await waitFor(()=>expect(screen.queryByRole('alert')).not.toBeInTheDocument());expect(input).toHaveValue('未保存的根目录');

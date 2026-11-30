@@ -75,7 +75,7 @@ it('keeps the six management actions in two groups and applies each state-specif
  const toolbar=screen.getByRole('region',{name:'PDF 索引管理'});
  const groups=within(toolbar).getAllByRole('group').filter(group=>group.parentElement===toolbar);expect(groups).toHaveLength(2);
  for(const button of within(toolbar).getAllByRole('button')){expect(button.querySelector('svg')).not.toBeNull();expect(button.textContent).toBe('');expect(button).toHaveAttribute('title',button.getAttribute('aria-label'));}
- expect(within(groups[0]).getAllByRole('button').map(button=>button.getAttribute('aria-label'))).toEqual(['全选已加载文件','查看已选文件']);
+ expect(within(groups[0]).getAllByRole('button').map(button=>button.getAttribute('aria-label'))).toEqual(['全选已加载文件','清空全部选择','查看已选文件']);
  expect(within(groups[1]).getAllByRole('button').map(button=>button.getAttribute('aria-label'))).toEqual(['人工归纳','排除所选文件','恢复所选文件','移除文件记录']);
  expect(screen.getByRole('button',{name:'排除所选文件'})).toBeDisabled();expect(screen.getByRole('button',{name:'恢复所选文件'})).toBeEnabled();
  fireEvent.click(screen.getByRole('button',{name:'恢复所选文件'}));await waitFor(()=>expect(api.previewPdfManagement).toHaveBeenCalledWith({ids:[2],action:'restore'}));

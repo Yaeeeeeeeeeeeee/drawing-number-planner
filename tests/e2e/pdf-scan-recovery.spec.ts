@@ -193,6 +193,7 @@ test('drains a blocked file read before retry and starts the replacement child o
     const blockedWithoutProgressMs = Date.now() - sawTimeout.at;
     const timeoutOwner = (await state()).active;
     expect(timeoutOwner).toMatchObject({ taskId: timeout.id, status: 'stopping' });
+    await page.locator('[popovertarget="pdf-scan-status"]').click();
     const scanProgress = page.getByRole('status', { name: '扫描任务进度' });
     await expect(scanProgress.getByText(/扫描超时，正在等待读取结束/)).toBeVisible();
     await page.screenshot({path: join(output, 'timeout-draining.png')});

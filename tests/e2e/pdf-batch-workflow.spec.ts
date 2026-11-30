@@ -52,11 +52,30 @@ test('real category scan and501-file selection use two guarded batches without t
     await expect(drawer.getByRole('heading',{name:'已选文件（99）'})).toBeVisible();
     await drawer.getByRole('button',{name:'切换到文件筛选'}).click();
     const filter=page.getByRole('complementary',{name:'PDF 筛选'});
+    await filter.getByLabel('产品类目').selectOption('冰柜');
+    await filter.getByLabel('产品型号').selectOption(String(product.id));
+    await expect(filter.getByLabel('资料批次筛选').locator('option')).toHaveCount(2);
     await page.screenshot({path:join(screenshots,'pdf-filter-1440.png')});
+    await filter.getByRole('button',{name:'清除筛选'}).click();
     await filter.getByRole('button',{name:'切换到已选文件'}).click();
     await drawer.getByRole('button',{name:'关闭'}).click();
     await page.getByRole('button',{name:'清空全部选择'}).click();
     await expect(toolbar.getByText('已选 0 条')).toBeVisible();
+    for (const width of [720,1000,1280,1440,1920]) {
+      await page.setViewportSize({width,height:900});
+      const geometry = await page.locator('.files-scan-toolbar').evaluate(el=>({
+        height:el.getBoundingClientRect().height,overflow:el.scrollWidth-el.clientWidth,
+        scanTops:Array.from(el.querySelectorAll('.files-scan-actions button'),b=>Math.round(b.getBoundingClientRect().top)),
+      }));
+      expect(geometry.height).toBeLessThanOrEqual(48);
+      expect(geometry.overflow).toBeLessThanOrEqual(1);
+      expect(new Set(geometry.scanTops).size,JSON.stringify({width,geometry})).toBe(1);
+      if (width===1280) await page.screenshot({path:join(screenshots,'pdf-toolbar-1280.png')});
+    }
+    await page.locator('[popovertarget="pdf-scan-status"]').click();
+    await expect(page.locator('#pdf-scan-status')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#pdf-scan-status')).toBeHidden();
     const table=page.locator('.table-wrap').first();
     for(const count of [200,300,400,500,501]){
       await table.evaluate(element=>{element.scrollTop=element.scrollHeight;element.dispatchEvent(new Event('scroll'));});

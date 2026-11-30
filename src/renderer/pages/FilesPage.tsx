@@ -2,7 +2,7 @@ import { pdfFileName } from '../format/pdf-file-name';
 import {groupPdfFiles} from './pdf-list-groups';
 import {scanExecutionLabel, scanExecutionProgress, useOwnedScanProgress, useScanProgress} from './useScanProgress';
 import type { FileScanRunView } from '../../core/files/file-types';
-import { ListChecks, Square, FolderInput, EyeOff, Undo2, Search, PanelRightOpen, RotateCcw, Trash2, FileText, FolderOpen, SlidersHorizontal, RefreshCw, X } from 'lucide-react';
+import { CircleCheck, CircleAlert, Info, Columns2, LoaderCircle, ListChecks, Square, FolderInput, EyeOff, Undo2, Search, PanelRightOpen, RotateCcw, Trash2, FileText, FolderOpen, SlidersHorizontal, RefreshCw, X } from 'lucide-react';
 import { isSourcePdfPath } from '../../core/files/material-directory-policy';
 import type { AppearanceApi } from '../data/appearance-client';
 import { plannerQueryCache, publishSuccessfulFileScan, queryKey, scanRunFromSummary, useSuccessfulFileScan } from '../data/query-cache';
@@ -30,7 +30,7 @@ const PdfReader = lazy(() => import('../components/PdfReader').then(module => ({
 const apiScopes = new WeakMap<object, number>();
 let nextApiScope = 0;
 function apiScope(api: object): number { let id = apiScopes.get(api); if (id === undefined) {id = ++nextApiScope; apiScopes.set(api, id);} return id; }
-const initialFilters = { keyword: '', matchStatus: '', conversionType: '', presence: 'all', managementState: 'included', materialBatchId:'', modifiedFrom:'', modifiedTo:'' };
+const initialFilters = { keyword: '', matchStatus: '', conversionType: '', presence: 'all', managementState: 'included', category:'', modelId:'', materialBatchId:'', modifiedFrom:'', modifiedTo:'' };
 export interface DrawingPdfNavigationTarget { productId?: number; appearanceVersionId?: number; materialBatchId?: number; fullCode?: string; }
 function targetScope(target?: DrawingPdfNavigationTarget | null): PdfNavigationScope {
   if (target?.materialBatchId) return {kind:'batch',productId:target.productId,batchId:target.materialBatchId};
@@ -49,14 +49,14 @@ function FileBatch({ item, batches }: { item: PdfFileView; batches: MaterialBatc
 }
 
 function manualFilters(values:typeof initialFilters) {
-  const {materialBatchId,modifiedFrom,modifiedTo,...other}=values;
+  const {category,modelId,materialBatchId,modifiedFrom,modifiedTo,...other}=values;
   return {...other,...(materialBatchId?{materialBatchId:Number(materialBatchId)}:{}),
     ...(modifiedFrom?{modifiedFrom:new Date(`${modifiedFrom}T00:00:00.000`).toISOString()}:{}),
     ...(modifiedTo?{modifiedTo:new Date(`${modifiedTo}T23:59:59.999`).toISOString()}:{}),
   };
 }
 function searchInput(values: typeof initialFilters, page: number, scope: PdfNavigationScope = {kind: 'all'}, pageSize = 100) {
-  return { ...manualFilters(values), ...(values.keyword.trim() ? { keywordIn: 'file-name-or-code' as const } : {}), ...(scope.productId ? { productId: scope.productId } : {}),
+  return { ...manualFilters(values), ...(values.modelId ? {filterProductId:Number(values.modelId)} : {}), ...(values.category ? {filterCategory:values.category} : {}), ...(values.keyword.trim() ? { keywordIn: 'file-name-or-code' as const } : {}), ...(scope.productId ? { productId: scope.productId } : {}),
     ...(scope.batchId ? values.materialBatchId?{navigationMaterialBatchId:scope.batchId}:{materialBatchId:scope.batchId} : {}),
     ...(scope.appearanceVersionId ? {appearanceVersionId:scope.appearanceVersionId} : {}),
     ...(scope.kind === 'source' ? {materialSource:'true'} : {}),
@@ -189,7 +189,14 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
   const [indexClearConfirming, setIndexClearConfirming] = useState(false); const [indexClearPhrase, setIndexClearPhrase] = useState('');
   const [clearingIndex, setClearingIndex] = useState(false);
   const [loadingChanges, setLoadingChanges] = useState(false);
-  const [error, setError] = useState(''); const [message, setMessage] = useState(''); const searchRequest = useRef(0);
+  const [error, setError] = useState(''); const [feedback, setFeedback] = useState<{text:string; sequence:number} | null>(null);
+  const message = feedback?.text;
+  const setMessage = (text:string) => setFeedback(previous => text ? {text,sequence:(previous?.sequence ?? 0)+1} : null);
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]); const searchRequest = useRef(0);
 
   const refreshLatestScan=async()=>{
     if(!api.getLatestFileScan)return;const request=++latestScanRequest.current;
@@ -214,7 +221,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
     const key=queryKey('pdf:scope',{cacheScope,values,scope});
     currentQueryKey.current=key; loadingMore.current=false; setLoadingAdditional(false); exhaustedQuery.current=null; setLoadMoreError('');
     latestSearch.current = { values, scope, page: requestedPage };
-    const request = ++searchRequest.current; setLoading(true);setError('');
+    const request = ++searchRequest.current; setLoading(!plannerQueryCache.get(queryKey('pdf:list',{cacheScope,...searchInput(values,1,scope,pageSize)})));setError('');
     try {
       const result = await loadChunks(values,scope,requestedPage);
       if (request !== searchRequest.current) {
@@ -537,8 +544,15 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
   const excludableIds=selectedFiles.filter(file=>!file.managementState||file.managementState==='included').map(file=>file.id);
   const restorableIds=selectedFiles.filter(file=>file.managementState==='ignored'||file.managementState==='needs_review').map(file=>file.id);
   const navigation = ({collapseControl}: {collapseControl: ReactNode}) => <PdfProductBatchNavigation collapseControl={collapseControl} products={products} onDeleteBatch={api.previewMaterialBatchDeletion && api.deleteMaterialBatch ? batch=>void previewBatchDeletion(batch):undefined} onRenameBatch={api.renameMaterialBatch ? batch => {setRenameBatch(batch);setBatchName(batch.name);} : undefined} batches={batches} counts={navigationCounts} usageBatches={usageBatches} scope={navigationScope}
-    onSelect={scope => { setNavigationScope(scope); resetListSelection(); setError(''); setMessage(''); setFiles([]); void search(latestSearch.current.values, 1, scope, false); }}
+    onSelect={scope => { setNavigationScope(scope); setExpandedPathId(null); setPathCopyFailed(false); setError(''); setMessage('');
+      const input = searchInput(latestSearch.current.values, 1, scope, pageSize);
+      const cached = plannerQueryCache.get<Awaited<ReturnType<typeof api.searchPdfFiles>>>(queryKey('pdf:list',{cacheScope,...input}));
+      setFiles(cached?.items ?? []); setTotal(cached?.total ?? 0);
+      void search(latestSearch.current.values, 1, scope, false); }}
     filters={null} />;
+  const batchOptions = (id:string) => batches.filter(batch => id && (navigationCounts?.batchProducts
+    ? navigationCounts.batchProducts.some(pair=>pair.materialBatchId===batch.id && pair.productId===Number(id))
+    : batch.productId===Number(id)));
   const filterPanel=<form className="filter-bar files-filter" onSubmit={submit}>
       <label><span>匹配状态</span><select aria-label="匹配状态" value={filters.matchStatus} onChange={(event) => setFilter('matchStatus', event.target.value)}>
         <option value="">全部</option><option value="matched">已匹配</option><option value="pending">待确认</option><option value="unmatched">未匹配</option><option value="conflict">冲突</option></select></label>
@@ -547,26 +561,66 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
       <label><span>存在状态</span><select aria-label="存在状态" value={filters.presence} onChange={(event) => setFilter('presence', event.target.value)}>
         <option value="present">当前存在</option><option value="missing">已缺失</option><option value="all">全部</option></select></label>
       <label><span>纳入范围</span><select aria-label="纳入范围" value={filters.managementState} onChange={event => setFilter('managementState', event.target.value)}><option value="included">正常纳入</option><option value="ignored">暂不纳入</option><option value="needs_review">内容变化待复核</option><option value="all">全部索引</option></select></label>
-      <label><span>资料批次</span><select aria-label="资料批次筛选" value={filters.materialBatchId} onChange={event=>setFilter('materialBatchId',event.target.value)}><option value="">全部批次</option>{batches.map(batch=><option key={batch.id} value={batch.id}>{batch.model?`${batch.model} · `:''}{batch.displayName??materialBatchLabel(batch.name)}</option>)}</select></label>
+      <label><span>产品类目</span><select value={filters.category} onChange={event=>{
+        const category = event.target.value;
+        const keep = !category || products.some(p=>String(p.id)===filters.modelId && p.productCategory===category);
+        applyFilters({...filters,category,modelId:keep?filters.modelId:'',materialBatchId:keep?filters.materialBatchId:''});
+      }}><option value="">全部类目</option>{[...new Set(products.map(p=>p.productCategory).filter(Boolean))].map(c=><option key={c}>{c}</option>)}</select></label>
+      <label><span>产品型号</span><select value={filters.modelId} onChange={event=>{
+        const modelId = event.target.value;
+        applyFilters({...filters,modelId,materialBatchId:batchOptions(modelId).some(b=>String(b.id)===filters.materialBatchId)?filters.materialBatchId:''});
+      }}><option value="">全部型号</option>{products.filter(p=>!filters.category||p.productCategory===filters.category).map(p=><option key={p.id} value={p.id}>{p.model}</option>)}</select></label>
+      <label><span>资料批次</span><select aria-label="资料批次筛选" value={filters.materialBatchId} onChange={event=>setFilter('materialBatchId',event.target.value)}><option value="">全部批次</option>{batchOptions(filters.modelId).map(batch=><option key={batch.id} value={batch.id}>{batch.model?`${batch.model} · `:''}{batch.displayName??materialBatchLabel(batch.name)}</option>)}</select></label>
       <label><span>文件变更日期从</span><input type="date" aria-label="文件变更日期从" max={filters.modifiedTo||undefined} value={filters.modifiedFrom} onChange={event=>setFilter('modifiedFrom',event.target.value)}/></label>
       <label><span>文件变更日期至</span><input type="date" aria-label="文件变更日期至" min={filters.modifiedFrom||undefined} value={filters.modifiedTo} onChange={event=>setFilter('modifiedTo',event.target.value)}/></label>
       <button className="secondary-button files-clear-filters" type="button" onClick={() => applyFilters({...initialFilters, keyword: filters.keyword})}><RotateCcw size={15} aria-hidden="true" /> 清除筛选</button>
     </form>;
+  const scanFailed = ownedScan.error || scanProgress.error || visibleExecution?.status==='failed' || scanProgress.task?.status==='failed';
+  const scanLabel = scanFailed ? '扫描异常' : taskActive||scanning ? '扫描进行中' : visibleExecution ? scanExecutionLabel(visibleExecution) : scanProgress.task?.status==='completed'?'扫描已完成':'扫描状态';
   if(readerFile) return <Suspense fallback={<p role="status">正在加载阅读器…</p>}><PdfReader file={readerFile} onClose={()=>setReaderFile(null)}/></Suspense>;
   return <section className="page-surface page-enter files-page">
     <div className="page-sticky-controls"><PageHeader title="PDF 文件中心" description="按产品与资料批次管理 PDF 文件。">
       <span className="record-count" title="按所选导航和列表筛选统计">当前列表：{total} 条索引</span>
     </PageHeader>
     <div className="files-scan-toolbar">
+      <FolderOpen size={16}/><b className="pdf-library-name">{settings.workspaceRoot?.split(/[\\/]/).filter(Boolean).at(-1) || '资料库'}</b>
       <span className="files-root-path" title={settings.workspaceRoot ?? ''}>{settings.workspaceRoot ?? '尚未设置资料根目录'}</span>
       <span title="按目录筛选条件统计">目录索引 {navigationCounts?.total ?? '—'}</span>
       <span title="按目录筛选条件统计">目录未匹配 {unmatchedCount ?? '—'}</span>
-      <button className="text-button" type="button" aria-expanded={showScanDetails} onClick={() => setDetailsMode(showScanDetails ? 'closed' : 'details')}>详细信息</button>
-      <button className="text-button" type="button" onClick={() => {resetTableLayouts('pdf-files'); resetTableLayouts('pdf-files-model'); window.dispatchEvent(new Event('module-workspace:reset-layout'));}}>恢复默认表格布局</button>
+      <button type="button" className="secondary-button files-tool-icon" popoverTarget="pdf-scan-status" aria-label={scanLabel} title={scanLabel}>
+        {scanFailed?<CircleAlert className="pdf-scan-error" size={18}/>:taskActive||scanning?<LoaderCircle size={18}/>:<CircleCheck size={18}/>}
+      </button>
+      <div id="pdf-scan-status" popover="auto" className="pdf-scan-popover">
+        {!visibleExecution && !scanProgress.task && !scanning && !scanFailed && <p>暂无扫描任务</p>}
+    {ownedScan.error && <p role="alert">扫描状态未知：{ownedScan.error} <button type="button" onClick={ownedScan.refresh}>重试</button></p>}
+    {visibleExecution && <section className="scan-comparison" role="status" aria-label="扫描任务进度">
+      <strong>{scanExecutionLabel(visibleExecution)}</strong>
+      <span>范围：{visibleExecution.scope.kind === 'workspace' ? '整个资料库' : visibleExecution.scope.productDirectories.join('、')
+        || (visibleExecution.category ?? (visibleExecution.productId ? `型号 #${visibleExecution.productId}` : '正在检查目录'))}</span>
+      <span>开始：{new Date(visibleExecution.startedAt).toLocaleString()}</span>
+      {ownedScan.status?.active && <span>{scanExecutionProgress(visibleExecution)}</span>}
+      {visibleExecution.status === 'running' && visibleExecution.taskId &&
+        <button type="button" disabled={cancellingScan} onClick={() => void cancelScan(visibleExecution.taskId!)}>取消扫描</button>}
+      {visibleExecution.status === 'failed' && <span>{visibleExecution.error} · 上次成功索引保留</span>}
+      {visibleExecution.result && <span>扫描记录 #{visibleExecution.result.scanId} · 新增 {visibleExecution.result.comparison.added} · 更新 {visibleExecution.result.comparison.changed} · 未变化 {visibleExecution.result.comparison.unchanged} · 移动 {visibleExecution.result.comparison.moved}</span>}
+    </section>}
+    {scanProgress.error && <p role="alert">扫描状态获取失败：{scanProgress.error} <button type="button" onClick={scanProgress.refresh}>重试</button></p>}
+    {scanProgress.task && (!scanning || taskActive) && <section className="scan-comparison" role="status" aria-label="扫描任务进度">
+      <strong>{({workspace_scan:'资料库',product_scan:'当前型号',category_scan:'当前类别'} as Record<string,string>)[scanProgress.task.kind]}扫描：{({queued:'等待开始',running:'进行中',finalizing:'写入结果',completed:'已完成',failed:'失败',cancelled:'已取消'} as Record<string,string>)[scanProgress.task.status]}</strong>
+      <span>{({preparing:'准备目录',traversing:'遍历文件',reading:'读取信息',comparing:'准备比对索引',writing:'比对并写入结果',finalizing:'比对并写入结果'} as Record<string,string>)[scanProgress.task.progress.phase]??scanProgress.task.progress.message}</span>
+      {taskActive && <span>已处理 {scanProgress.task.progress.processed}{scanProgress.task.progress.total!==null?` / ${scanProgress.task.progress.total}${scanProgress.task.progress.total>0?`（${Math.floor(scanProgress.task.progress.processed/scanProgress.task.progress.total*100)}%）`:''}`:''}</span>}
+      {scanProgress.task.status==='completed' && !!(scanProgress.task.result as PdfScanSummaryView|undefined)?.comparison && <span>新增 {(scanProgress.task.result as PdfScanSummaryView).comparison.added} · 更新 {(scanProgress.task.result as PdfScanSummaryView).comparison.changed} · 未变化 {(scanProgress.task.result as PdfScanSummaryView).comparison.unchanged} · 移动 {(scanProgress.task.result as PdfScanSummaryView).comparison.moved} · 跳过数量未统计 · 失败/不可访问 0</span>}
+      {scanProgress.task.status==='failed' && <span>{scanProgress.task.error?.message??'扫描失败'}；文件失败及不可访问数量未确定，上次索引保留。</span>}
+    </section>}
+    {mock && scanning && <section className="scan-comparison" role="status"><span>正在模拟扫描 · 仅处理内存样例，不读取文件</span><button type="button" className="secondary-button" onClick={() => void api.listLocalTasks().then(tasks => { const task = tasks.find(item => item.status === 'running'); if (task) return api.cancelLocalTask(task.id); }).catch(reason => setError(String(reason)))}>取消模拟扫描</button></section>}
+
+      </div>
+      <button className="secondary-button files-tool-icon" type="button" title="详细信息" aria-label="详细信息" aria-expanded={showScanDetails} onClick={() => setDetailsMode(showScanDetails ? 'closed' : 'details')}><Info size={17}/></button>
+      <button className="secondary-button files-tool-icon" type="button" title="恢复默认表格布局" aria-label="恢复默认表格布局" onClick={() => {resetTableLayouts('pdf-files'); resetTableLayouts('pdf-files-model'); window.dispatchEvent(new Event('module-workspace:reset-layout'));}}><Columns2 size={17}/></button>
       <div className="files-scan-actions" role="group" aria-label="扫描范围">
         {hasProductScan && <button className={navigationScope.productId ? 'primary-button' : 'secondary-button'} type="button" disabled={scanUnavailable || !navigationScope.productId} title={products.find(product => product.id === navigationScope.productId)?.model} onClick={() => void scan(navigationScope.productId)}>{requestedScan === 'product' ? '正在扫描所选型号…' : '扫描当前型号'}</button>}
         {api.packaging?.scanCategory && <button className={navigationScope.productId && hasProductScan ? 'secondary-button' : 'primary-button'} type="button" disabled={scanUnavailable || !currentCategory} title={currentCategory} onClick={() => void scan(undefined, currentCategory)}>{requestedScan === 'category' ? '正在扫描所选类别…' : '扫描当前类别'}</button>}
-        <button className="text-button" type="button" disabled={scanUnavailable} onClick={() => void scan()}>{requestedScan === 'workspace' ? (readOwnedScan && !taskActive ? '正在请求扫描…' : '扫描中…') : '扫描资料库'}</button>
+        <button className="secondary-button" type="button" disabled={scanUnavailable} onClick={() => void scan()}>{requestedScan === 'workspace' ? (readOwnedScan && !taskActive ? '正在请求扫描…' : '扫描中…') : '扫描资料库'}</button>
       </div>
     </div></div>
     <details className="files-scan-details" open={showScanDetails}>
@@ -599,31 +653,9 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
 
     </details>
     {metadataLoading&&<p role="status">加载 PDF 辅助资料…</p>}{Object.keys(metadataErrors).length>0&&<p role="alert" className="error-banner">PDF 辅助资料加载失败：{Object.entries(metadataErrors).map(([name,reason])=>`${name}：${reason}`).join("；")}<button type="button" onClick={()=>{void refreshMetadata();void refreshNavigation(latestSearch.current.values);void refreshLatestScan();}}>重试 PDF 辅助资料</button></p>}
-    {error && <p className="error-banner" role="alert">{error}<button type="button" onClick={()=>void search()}>重新加载 PDF</button></p>}{message && <p className="success-banner" role="status"><strong>{message}</strong></p>}
+    {error && <p className="error-banner" role="alert">{error}<button type="button" onClick={()=>void search()}>重新加载 PDF</button></p>}{message && <p key={feedback?.sequence} className="success-banner pdf-feedback" role="status"><strong>{message}</strong><button type="button" aria-label="关闭成功提示" onClick={()=>setMessage('')}><X size={16}/></button></p>}
     {scanIncomplete&&<p className="files-stat-scope" role="status">本次扫描未完成；新增、变化、确认缺失和失败文件数尚未确定。</p>}
     {scanRetry && <button type="button" disabled={scanUnavailable} onClick={() => void scan(scanRetry.productId, scanRetry.category)}>按原范围重试</button>}
-    {ownedScan.error && <p role="alert">扫描状态未知：{ownedScan.error} <button type="button" onClick={ownedScan.refresh}>重试</button></p>}
-    {visibleExecution && <section className="scan-comparison" role="status" aria-label="扫描任务进度">
-      <strong>{scanExecutionLabel(visibleExecution)}</strong>
-      <span>范围：{visibleExecution.scope.kind === 'workspace' ? '整个资料库' : visibleExecution.scope.productDirectories.join('、')
-        || (visibleExecution.category ?? (visibleExecution.productId ? `型号 #${visibleExecution.productId}` : '正在检查目录'))}</span>
-      <span>开始：{new Date(visibleExecution.startedAt).toLocaleString()}</span>
-      {ownedScan.status?.active && <span>{scanExecutionProgress(visibleExecution)}</span>}
-      {visibleExecution.status === 'running' && visibleExecution.taskId &&
-        <button type="button" disabled={cancellingScan} onClick={() => void cancelScan(visibleExecution.taskId!)}>取消扫描</button>}
-      {visibleExecution.status === 'failed' && <span>{visibleExecution.error} · 上次成功索引保留</span>}
-      {visibleExecution.result && <span>扫描记录 #{visibleExecution.result.scanId} · 新增 {visibleExecution.result.comparison.added} · 更新 {visibleExecution.result.comparison.changed} · 未变化 {visibleExecution.result.comparison.unchanged} · 移动 {visibleExecution.result.comparison.moved}</span>}
-    </section>}
-    {scanProgress.error && <p role="alert">扫描状态获取失败：{scanProgress.error} <button type="button" onClick={scanProgress.refresh}>重试</button></p>}
-    {scanProgress.task && (!scanning || taskActive) && <section className="scan-comparison" role="status" aria-label="扫描任务进度">
-      <strong>{({workspace_scan:'资料库',product_scan:'当前型号',category_scan:'当前类别'} as Record<string,string>)[scanProgress.task.kind]}扫描：{({queued:'等待开始',running:'进行中',finalizing:'写入结果',completed:'已完成',failed:'失败',cancelled:'已取消'} as Record<string,string>)[scanProgress.task.status]}</strong>
-      <span>{({preparing:'准备目录',traversing:'遍历文件',reading:'读取信息',comparing:'准备比对索引',writing:'比对并写入结果',finalizing:'比对并写入结果'} as Record<string,string>)[scanProgress.task.progress.phase]??scanProgress.task.progress.message}</span>
-      {taskActive && <span>已处理 {scanProgress.task.progress.processed}{scanProgress.task.progress.total!==null?` / ${scanProgress.task.progress.total}${scanProgress.task.progress.total>0?`（${Math.floor(scanProgress.task.progress.processed/scanProgress.task.progress.total*100)}%）`:''}`:''}</span>}
-      {scanProgress.task.status==='completed' && !!(scanProgress.task.result as PdfScanSummaryView|undefined)?.comparison && <span>新增 {(scanProgress.task.result as PdfScanSummaryView).comparison.added} · 更新 {(scanProgress.task.result as PdfScanSummaryView).comparison.changed} · 未变化 {(scanProgress.task.result as PdfScanSummaryView).comparison.unchanged} · 移动 {(scanProgress.task.result as PdfScanSummaryView).comparison.moved} · 跳过数量未统计 · 失败/不可访问 0</span>}
-      {scanProgress.task.status==='failed' && <span>{scanProgress.task.error?.message??'扫描失败'}；文件失败及不可访问数量未确定，上次索引保留。</span>}
-    </section>}
-    {mock && scanning && <section className="scan-comparison" role="status"><span>正在模拟扫描 · 仅处理内存样例，不读取文件</span><button type="button" className="secondary-button" onClick={() => void api.listLocalTasks().then(tasks => { const task = tasks.find(item => item.status === 'running'); if (task) return api.cancelLocalTask(task.id); }).catch(reason => setError(String(reason)))}>取消模拟扫描</button></section>}
-
     <ModuleWorkspace fileWorkspace resizable hideLayoutReset navigation={navigation} detailLabel="" onCloseDetail={() => {}}>
     <div className="pdf-command-row">
       <div className="pdf-search-field" role="search" aria-label="搜索当前 PDF 列表">
@@ -631,7 +663,6 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
         <input ref={keywordRef} type="search" aria-label="文件关键词" placeholder="搜索文件名 / 图号" maxLength={500} value={filters.keyword} onChange={event => setFilter('keyword', event.target.value)} />
         {filters.keyword && <button type="button" aria-label="清除搜索" title="清除搜索" onClick={() => setFilter('keyword', '')}><X size={16}/></button>}
       </div>
-        <button className="secondary-button files-tool-icon" title="清空全部选择" aria-label="清空全部选择" disabled={!selectedIds.length || managementBusy} onClick={()=>setSelectedIds([])}><Square size={18}/></button>
       <button className="secondary-button files-tool-icon" title="筛选" aria-label="筛选" aria-expanded={drawer==='filters'} onClick={()=>setDrawer(drawer==='filters'?null:'filters')}><SlidersHorizontal size={18}/></button>
       <button className="secondary-button files-tool-icon" title="刷新列表" aria-label="刷新列表" disabled={loading} onClick={refreshList}><RefreshCw size={18}/></button>
     </div>
@@ -639,6 +670,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
       <div className="files-selection-actions" role="group" aria-label="文件选择与归纳">
         <button aria-label={selectAllLabel} title={selectAllLabel} className="files-management-icon secondary-button" disabled={managementBusy || loading || cleaning || !selectableFiles.length} onClick={() => setSelectedIds(current => [...new Set([...current,...selectableFiles.map(file => file.id)])])}><ListChecks size={18} strokeWidth={1.8} aria-hidden="true" /></button>
 
+        <button className="files-management-icon secondary-button" title="清空全部选择" aria-label="清空全部选择" disabled={!selectedIds.length || managementBusy} onClick={()=>setSelectedIds([])}><Square size={18}/></button>
         <span className="files-selection-count">已选 {selectedIds.length} 条</span><button aria-label="查看已选文件" title="查看已选文件" className="files-management-icon secondary-button" aria-expanded={drawer==='selection'} disabled={!selectedIds.length} onClick={()=>setDrawer('selection')}><PanelRightOpen size={18}/></button>
       </div>
       <div className="files-record-actions" role="group" aria-label="文件纳入与记录">
@@ -768,7 +800,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
         { key: 'matchStatus', label: '匹配状态',width:92,minWidth:88,align:'center', render: item => <span title={item.classificationWarning ?? undefined} className={`pdf-tag ${item.matchStatus}`}>
           {{matched:'已匹配',pending:'待确认',conflict:'多图号冲突',unmatched:'未匹配'}[item.matchStatus]}</span> },
         { key: 'conversion', label: '类型',width:78,minWidth:72,align:'center', render: (item) => <span className={`pdf-tag ${item.conversionType}`}>{item.conversionType === 'outlined' ? '转曲后' : '转曲前'}</span> },
-        { key: 'presence', label: '文件状态',width:120,minWidth:112,align:'left', render: (item) => <span title={`上次扫描：${item.scannedAt??'时间未记录'}`} className={`presence-label ${item.isPresent ? 'present' : 'missing'}`}>{item.managementState === 'ignored' ? '暂不纳入' : item.managementState === 'needs_review' ? '待复核' : item.isPresent ? '上次扫描：存在' : '上次扫描：缺失'}</span> },
+        { key: 'presence', label: '文件状态',width:120,minWidth:112,align:'center', render: (item) => <span title={`上次扫描：${item.scannedAt??'时间未记录'}`} className={`presence-label ${item.isPresent ? 'present' : 'missing'}`}>{item.managementState === 'ignored' ? '暂不纳入' : item.managementState === 'needs_review' ? '待复核' : item.isPresent ? '存在' : '缺失'}</span> },
         { key: 'actions', label: '操作', width: 124, minWidth: 124, locked: 'end', render: item => <div className="file-row-actions">
           <button className="text-button files-action-icon" type="button" disabled={!canOpenFile(item)} aria-label={`预览 ${item.fileName}`} title="预览 PDF" onClick={() => openPreview(item)}><FileText size={16} aria-hidden="true" /></button>
           <CopyButton label="复制路径" className="files-action-icon" aria-label={`复制 ${item.fileName} 的完整相对路径`} onClick={() => void copyPath(item)} />

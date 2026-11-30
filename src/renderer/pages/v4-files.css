@@ -201,3 +201,20 @@
 .files-page .pdf-tag.conflict {background:#f9e6e4;color:#964d48;}
 .files-page .pdf-tag.outlined {background:#e6eef5;color:#46647e;}
 .files-page .pdf-tag.source {background:#efebf5;color:#655574;}
+
+.files-page .files-scan-toolbar {flex-wrap:nowrap;gap:clamp(3px,.55vw,10px);height:46px;min-height:46px;box-sizing:border-box;white-space:nowrap}
+.files-page .files-root-path,.files-page .pdf-library-name {min-width:0;overflow:hidden;text-overflow:ellipsis}
+.files-page .files-scan-actions {flex-wrap:nowrap}
+.pdf-scan-popover {max-width:min(34rem,90vw);padding:14px;border:1px solid var(--border,#ddd);border-radius:8px}
+.pdf-scan-popover .scan-comparison {display:grid;gap:6px}
+.pdf-scan-error {color:#a33838}
+.files-page .pdf-feedback {display:flex;justify-content:space-between;align-items:center}
+.pdf-feedback button {background:transparent;border:0;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion:no-preference) {
+  .pdf-feedback {animation:pdf-feedback-life 5s both}
+  @keyframes pdf-feedback-life {0%,100%{opacity:0} 3%,97%{opacity:1}}
+}
+@media(max-width:980px){.files-page .files-scan-toolbar>span[title="按目录筛选条件统计"]{font-size:11px}.files-page .files-scan-actions button{padding-inline:5px}}
+.files-page .files-scan-actions {display:inline-flex;align-items:center;gap:4px}
+.files-page .files-scan-actions button {box-sizing:border-box;height:32px;min-height:32px;display:inline-flex;align-items:center}
+@media(max-width:850px){.files-page .files-scan-toolbar{padding-inline:4px;gap:3px}.files-page .files-scan-actions button{font-size:12px}.files-page .pdf-library-name{max-width:4em}}

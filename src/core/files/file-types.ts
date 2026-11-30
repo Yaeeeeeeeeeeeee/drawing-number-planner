@@ -37,6 +37,8 @@ export interface FileSearchFilters {
   appearanceVersionId?: number;
   materialBatchId?: number;
   /** Optional intersection with the independently selected navigation batch. */
+  filterProductId?: number;
+  filterCategory?: string;
   navigationMaterialBatchId?: number;
   /** Inclusive file modification instants; list/count filters never restrict a scan. */
   modifiedFrom?: string;

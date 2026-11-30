@@ -21,6 +21,8 @@ const searchSchema = z.object({
   productId: z.coerce.number().int().positive().optional(),
   appearanceVersionId: z.coerce.number().int().positive().optional(),
   materialBatchId: z.coerce.number().int().positive().optional(),
+  filterProductId: z.coerce.number().int().positive().optional(),
+  filterCategory: z.string().min(1).max(500).optional(),
   navigationMaterialBatchId: z.coerce.number().int().positive().optional(),
   modifiedFrom: z.iso.datetime({offset:true}).optional(),
   modifiedTo: z.iso.datetime({offset:true}).optional(),

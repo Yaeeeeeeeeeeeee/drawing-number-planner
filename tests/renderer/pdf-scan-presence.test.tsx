@@ -13,8 +13,8 @@ it('scans the explicitly selected category rather than the model or entire libra
 });
 it('shows last-scan presence in the list and checks only the expanded file in real time',async()=>{
   const api=fixture();render(<FilesPage api={api as never}/>);await screen.findByText('source',{selector:'.file-primary'});
-  expect(api.getPdfFilePresence).not.toHaveBeenCalled();expect(screen.getByText('上次扫描：存在')).toBeVisible();
+  expect(api.getPdfFilePresence).not.toHaveBeenCalled();expect(screen.getByText('存在')).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'查看 source.pdf 的完整相对路径'}));
   expect(await screen.findByText('当前核实：磁盘文件不存在')).toBeVisible();expect(api.getPdfFilePresence).toHaveBeenCalledTimes(1);expect(api.getPdfFilePresence).toHaveBeenCalledWith(1);
-  expect(screen.getByText('上次扫描：存在')).toBeVisible();expect(api.scanPdfFiles).not.toHaveBeenCalled();
+  expect(screen.getByText('存在')).toBeVisible();expect(api.scanPdfFiles).not.toHaveBeenCalled();
 });

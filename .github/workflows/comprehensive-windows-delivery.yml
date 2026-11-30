@@ -1,7 +1,7 @@
 name: Stable Windows build and installed verification
 on:
   push:
-    branches: [codex/v3-business-ui-20261022, codex/v16-corrections-20261111]
+    branches: [codex/unslop-ui-v162, codex/v3-business-ui-20261022, codex/v16-corrections-20261111]
     paths:
       - 'src/**'
       - 'tests/**'

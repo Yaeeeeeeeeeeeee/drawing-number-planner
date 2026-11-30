@@ -93,6 +93,14 @@ function fileSearchPredicate(filters: FileSearchFilters, db: PlannerDatabase): {
       ((binding.origin = 'planned' and binding.record_id = file.drawing_id) or (binding.origin = 'historical' and binding.record_id = file.historical_drawing_id)))`);
     parameters.appearanceVersionId = filters.appearanceVersionId;
   }
+  if (filters.filterProductId != null) {
+    const ids = listRawProductIds(db, filters.filterProductId);
+    where.push(`product.id in (${ids.map(Number).join(',') || 'null'})`);
+  }
+  if (filters.filterCategory) {
+    where.push('product.product_category = @filterCategory');
+    parameters.filterCategory = filters.filterCategory;
+  }
   if (filters.materialBatchId != null) { where.push('file.material_batch_id = @materialBatchId'); parameters.materialBatchId = filters.materialBatchId; }
   if (filters.navigationMaterialBatchId != null) { where.push('file.material_batch_id = @navigationMaterialBatchId'); parameters.navigationMaterialBatchId = filters.navigationMaterialBatchId; }
   if (filters.productCategory != null) { where.push('product.product_category = @productCategory'); parameters.productCategory = filters.productCategory; }
