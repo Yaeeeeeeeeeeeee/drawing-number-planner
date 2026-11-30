@@ -561,12 +561,12 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
       <label><span>存在状态</span><select aria-label="存在状态" value={filters.presence} onChange={(event) => setFilter('presence', event.target.value)}>
         <option value="present">当前存在</option><option value="missing">已缺失</option><option value="all">全部</option></select></label>
       <label><span>纳入范围</span><select aria-label="纳入范围" value={filters.managementState} onChange={event => setFilter('managementState', event.target.value)}><option value="included">正常纳入</option><option value="ignored">暂不纳入</option><option value="needs_review">内容变化待复核</option><option value="all">全部索引</option></select></label>
-      <label><span>产品类目</span><select value={filters.category} onChange={event=>{
+      <label><span>产品类目</span><select aria-label="产品类目" value={filters.category} onChange={event=>{
         const category = event.target.value;
         const keep = !category || products.some(p=>String(p.id)===filters.modelId && p.productCategory===category);
         applyFilters({...filters,category,modelId:keep?filters.modelId:'',materialBatchId:keep?filters.materialBatchId:''});
       }}><option value="">全部类目</option>{[...new Set(products.map(p=>p.productCategory).filter(Boolean))].map(c=><option key={c}>{c}</option>)}</select></label>
-      <label><span>产品型号</span><select value={filters.modelId} onChange={event=>{
+      <label><span>产品型号</span><select aria-label="产品型号" value={filters.modelId} onChange={event=>{
         const modelId = event.target.value;
         applyFilters({...filters,modelId,materialBatchId:batchOptions(modelId).some(b=>String(b.id)===filters.materialBatchId)?filters.materialBatchId:''});
       }}><option value="">全部型号</option>{products.filter(p=>!filters.category||p.productCategory===filters.category).map(p=><option key={p.id} value={p.id}>{p.model}</option>)}</select></label>
