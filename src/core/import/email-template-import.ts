@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import readWorkbook from 'read-excel-file/node';
 import { parseTemplateMatrix } from './email-template-matrix.js';
 import { expandManufacturerHeaders, worksheetMergeRanges } from './email-workbook-merges.js';
 import type { PlannerDatabase } from '../../db/database.js';
-import { createDatabaseBackup } from '../../db/backup.js';
 import { OutboundReferenceService, type OutboundEmailTemplate } from '../outbound/outbound-reference-service.js';
 import { OutboundReferenceRepository } from '../outbound/outbound-reference-repository.js';
 import type { EmailImportContact, EmailTemplateImportCandidate, EmailTemplateImportReport,
@@ -164,9 +162,6 @@ export function confirmEmailTemplates(report: EmailTemplateImportReport, selecti
     if (!row.confirmed || !row.contactsConfirmed || !row.historyReviewed) fail('请确认所选模板、联系人关联及历史示例审查');
     if (!row.manufacturer.trim() || !row.scenario.trim()) fail('厂家和邮件场景不能为空');
   }
-  if (database.name === ':memory:') fail('邮件模板导入需使用可备份的本地数据库');
-  try { result.backupPath = createDatabaseBackup(database, database.name, join(dirname(database.name), 'backups'), 'import'); }
-  catch { throw new EmailTemplateImportError('BACKUP_FAILED', '导入前备份失败，未执行导入'); }
   database.transaction(() => {
     const service = new OutboundReferenceService(database);
     const baselineContacts = service.listContacts();

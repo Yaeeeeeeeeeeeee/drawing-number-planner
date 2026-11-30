@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import { dirname, join } from 'node:path';
 import type { PlannerDatabase } from '../../db/database.js';
-import {createDatabaseBackup} from '../../db/backup.js';
 import { resolveCanonicalProductId } from '../products/appearance-identity.js';
 import {effectiveDrawingProductSql,getDrawingProductEvidence} from './drawing-product-evidence.js';
 
@@ -80,16 +78,12 @@ export class DrawingAssociationService {
     const tables=['products','dictionary_items','product_identity_members','product_identity_state','product_appearance_versions','drawing_appearance_bindings','drawing_numbers','historical_drawing_numbers','bom_versions','bom_items','pdf_files','material_batches','outbound_batch_scopes','outbound_packages','outbound_package_items'];
     return createHash('sha256').update(JSON.stringify(tables.map(table=>[table,this.db.prepare(`select * from ${table} order by rowid`).all()]))).digest('hex');
   }
-  private backup(){
-    if(this.db.name===':memory:'||this.db.name===''||this.db.inTransaction)return undefined;
-    return createDatabaseBackup(this.db,this.db.name,join(dirname(this.db.name),'backups'),'restore');
-  }
   confirm(input:{targets:DrawingAssociationTarget[];fingerprint:string;reason:string;confirmed:true}){
     if(input.confirmed!==true)throw new DrawingAssociationError('CONFIRMATION_REQUIRED','请确认预览结果后再修复');
     if(new Set(input.targets.map(target=>target.signedId)).size!==input.targets.length)throw new DrawingAssociationError('INVALID_ASSOCIATION','关联预览包含重复图号');
     const snapshot=this.preview();
     if(snapshot.fingerprint!==input.fingerprint)throw new DrawingAssociationError('ASSOCIATION_STALE','关联依据已变化，请重新预览');
-    const backupPath=this.backup();
+    
     return this.db.transaction(()=>{
       const preview=this.preview();
       if(preview.fingerprint!==input.fingerprint)throw new DrawingAssociationError('ASSOCIATION_STALE','关联依据已变化，请重新预览');
@@ -98,12 +92,12 @@ export class DrawingAssociationService {
         if(!row||row.state!=='ready'||!row.targets.some(candidate=>candidate.productId===target.productId&&(candidate.appearanceVersionId??null)===(target.appearanceVersionId??null)))throw new DrawingAssociationError('ASSOCIATION_AMBIGUOUS','关联目标不唯一，请逐条人工纠正');
         this.write(target,input.reason,row.evidence);
       }
-      return {updated:input.targets.length,before:preview.summary,after:this.preview().summary,backupPath};
+      return {updated:input.targets.length,before:preview.summary,after:this.preview().summary,backupPath:undefined};
     }).immediate();
   }
   /** Explicit one-click classification authorized by the user. Never runs at startup. */
   classify(signedIds?: number[]) {
-    const backupPath=this.backup();
+    
     return this.db.transaction(()=>{
       const preview=this.preview(undefined,signedIds);
       const ready=preview.records.filter(row=>row.state==='ready');
@@ -114,13 +108,13 @@ export class DrawingAssociationService {
         if(!saved||resolveCanonicalProductId(this.db,saved.product_id)!==row.targets[0].productId)
           throw new DrawingAssociationError('ASSOCIATION_SAVE_FAILED','图号归类保存校验失败，已回滚，请重新诊断');
       }
-      return {updated:ready.length,before:preview.summary,after,backupPath};
+      return {updated:ready.length,before:preview.summary,after,backupPath:undefined};
     }).immediate();
   }
   correct(target:DrawingAssociationTarget,reason:string){return this.correctMany([target],reason);}
   correctMany(targets:DrawingAssociationTarget[],reason:string){
     if(!targets.length||new Set(targets.map(target=>target.signedId)).size!==targets.length)throw new DrawingAssociationError('INVALID_ASSOCIATION','请选择不重复的图号记录');
-    const backupPath=this.backup();return this.db.transaction(()=>{const before=this.preview().summary;for(const target of targets)this.write(target,reason,['用户人工明确确认产品归属']);return {updated:targets.length,before,after:this.preview().summary,backupPath};}).immediate();
+    return this.db.transaction(()=>{const before=this.preview().summary;for(const target of targets)this.write(target,reason,['用户人工明确确认产品归属']);return {updated:targets.length,before,after:this.preview().summary,backupPath:undefined};}).immediate();
   }
   private write(target:DrawingAssociationTarget,reason:string,evidence:string[]){
     if(!reason.trim())throw new DrawingAssociationError('REASON_REQUIRED','请输入关联修正原因');

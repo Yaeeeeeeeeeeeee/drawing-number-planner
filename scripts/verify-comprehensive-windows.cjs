@@ -123,7 +123,7 @@ async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog
   }
   assert.deepEqual(errors,[]);report.rendererErrors=errors;
  }finally{dialog.child.kill();if(app)await app.close();}
- database('audit-upgrade',legacy);report.oldV15Upgrade={originalDirectoryRetained:true,settingsBytesPreserved:true,oldRowsAndSnapshotsPreserved:true,realMigrationBackupValidated:true,walAndRollback:JSON.parse(fs.readFileSync(path.join(legacy,'native-rollback-and-wal.json'),'utf8'))};
+ database('audit-upgrade',legacy);report.oldV15Upgrade={originalDirectoryRetained:true,settingsBytesPreserved:true,oldRowsAndSnapshotsPreserved:true,upgradedWithoutAutomaticSnapshot:true,walAndRollback:JSON.parse(fs.readFileSync(path.join(legacy,'native-rollback-and-wal.json'),'utf8'))};
  // Exercise the reported zero-count failure through a real installed scan and navigation.
  const directoryRoot=path.join(legacy,'workspace','冰柜','SKU-M1','03.量产后的变更文件（已量产的产品看最新日期）','00.首批大货');
  const directoryPdf=path.join(directoryRoot,'02.0209.010.0401002-M1-铭牌及安装注意事项多语言生产定稿（转曲）.pdf'),unmatchedPdf=path.join(directoryRoot,'M1-补充资料（转曲）.pdf');
@@ -287,7 +287,7 @@ async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog
     await page.screenshot({path:path.join(evidence,'Windows-原生数据库重选-'+label+'.png')});
    }finally{picker.child.kill();}
   }
-  report.databaseReselection={actualNativePicker:true,rendererCancelPreservesProfile:true,nativeMenuSwitch:true,selectedOtherExistingDirectory:true,returnedOriginalDirectory:true,protectedBusinessRowsPreserved:true,backupsRequiredAndVerified:true};
+  report.databaseReselection={actualNativePicker:true,rendererCancelPreservesProfile:true,nativeMenuSwitch:true,selectedOtherExistingDirectory:true,returnedOriginalDirectory:true,protectedBusinessRowsPreserved:true};
  }catch(error){await captureFailure(app,'database-reselection',error);throw error;}finally{await app.close();}
  beforeRestart=snapshot(path.join(legacy,'planner.db'));
 

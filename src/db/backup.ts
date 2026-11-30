@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 
 import type { PlannerDatabase } from './database.js';
 
-export type BackupPurpose = 'migration' | 'daily' | 'import' | 'restore';
+export type BackupPurpose = 'manual' | 'migration' | 'daily' | 'import' | 'restore';
 
 function timestamp(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace('T', '-').replace('Z', '').replace('.', '-');

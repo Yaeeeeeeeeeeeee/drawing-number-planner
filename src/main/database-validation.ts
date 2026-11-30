@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import {dirname,join} from 'node:path';
+import {join} from 'node:path';
 import {copyFileSync,existsSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {createDatabaseBackup} from '../db/backup.js';
@@ -107,20 +107,20 @@ export function validateProductionDatabase(file: string): {schemaVersion:number}
     return {schemaVersion: version};
   } finally { database?.close(); rmSync(scratch,{recursive:true,force:true}); }
 }
-/** Reuse the protected transaction and independently verified migration backup. */
+/** Rehearse the upgrade before applying the transactional migration. */
 export function prepareExistingProductionDatabase(file: string): void {
   validateProductionDatabase(file);
   const database = new Database(file,{fileMustExist:true});
   try {
     validateProductionDatabaseConnection(database);
     database.pragma('foreign_keys = ON');
-    migrateDatabase(database,{databaseExists:true,createBackup:()=>createDatabaseBackup(database,file,join(dirname(file),'backups'),'migration')});
+    migrateDatabase(database,{databaseExists:true,createBackup(){}});
     integrity(database);
   } finally { database.close(); }
 }
-export function backupProductionDatabase(directory: string): string {
+export function backupProductionDatabase(directory: string, destination: string): string {
   const file = join(directory,'planner.db');
   const database = new Database(file,{readonly:true,fileMustExist:true});
-  try { return createDatabaseBackup(database,file,join(directory,'backups'),'restore'); }
+  try { return createDatabaseBackup(database,file,destination,'manual'); }
   finally { database.close(); }
 }

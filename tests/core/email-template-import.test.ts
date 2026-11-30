@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import writeXlsxFile from 'write-excel-file/node';
@@ -42,7 +42,7 @@ it('previews without writing, backs up confirmed imports, skips identical reimpo
     expect(db.prepare('select count(*) n from outbound_contacts').get()).toEqual({ n: 0 });
     const row = { ...report.candidates[0], action: 'create' as const, confirmed: true, contactsConfirmed: true, historyReviewed: true };
     const result = confirmEmailTemplates(report, [row], db);
-    expect(result).toMatchObject({ created: 1, updated: 0, contactsCreated: 1 }); expect(existsSync(result.backupPath!)).toBe(true);
+    expect(result).toMatchObject({ created: 1, updated: 0, contactsCreated: 1 }); expect(result.backupPath).toBeFalsy();
     const again = previewEmailTemplates(await parseEmailTemplateWorkbook(await mailWorkbook()), db);
     expect(again.candidates[0].match).toBe('identical');
     expect(confirmEmailTemplates(again, [{ ...row, action: 'skip' }], db).skipped).toBe(4);
@@ -85,17 +85,6 @@ it('rolls back all templates and contacts on later invalid data and rejects cont
     expect(confirmEmailTemplates(conflicted, [excluded], db)).toMatchObject({ created: 1, contactsCreated: 0 });
     expect(db.prepare('select company from outbound_contacts').get()).toEqual({ company: '别家' });
     expect(db.pragma('foreign_key_check')).toEqual([]);
-  } finally { db.close(); }
-});
-it('keeps all business rows untouched when SQLite backup cannot be created', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mail-backup-failure-')); dirs.push(dir);
-  const db = openDatabase(join(dir, 'planner.db')); migrateDatabase(db, { databaseExists: false, createBackup: () => undefined });
-  try {
-    writeFileSync(join(dir, 'backups'), 'not a directory');
-    const report = previewEmailTemplates(await parseEmailTemplateWorkbook(await mailWorkbook()), db);
-    expect(() => confirmEmailTemplates(report, [{ ...report.candidates[0], action: 'create', confirmed: true, contactsConfirmed: true, historyReviewed: true }], db)).toThrow(/备份失败/);
-    expect(db.prepare('select count(*) n from outbound_contacts').get()).toEqual({ n: 0 });
-    expect(db.prepare('select count(*) n from outbound_email_templates where manufacturer is not null').get()).toEqual({ n: 0 });
   } finally { db.close(); }
 });
 it('explicitly updates a matched template without changing its identity and deduplicates contacts on reimport', async () => {

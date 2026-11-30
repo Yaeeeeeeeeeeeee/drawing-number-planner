@@ -81,16 +81,20 @@ async function createWindow() {
     setTimeout(() => { if (!windowForLayout.isDestroyed()) calibrateMinimum(); }, 0);
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  const openingWindow = mainWindow;
   mainWindow.once('closed', () => { mainWindow = undefined; });
   installRecoveryControls();
   mainWindow.setMenuBarVisibility(false);
   const result = await loadDesktopSurface({
     startService: () => localService!.start(),
-    loadURL: (url) => mainWindow!.loadURL(url),
+    loadURL: (url) => openingWindow.loadURL(url),
     businessUrl: (connection) => devServerUrl ?? connection.url,
     quit: () => app.quit(),
   });
+  if (!openingWindow.isDestroyed()) {
+    openingWindow.show();
+    openingWindow.focus();
+  }
   if (result.status === 'unavailable') console.error('[main] local service unavailable', result.error);
 }
 
@@ -137,6 +141,18 @@ function installRecoveryControls(): void {
     dialog.showErrorBox('安全恢复未完成', error instanceof Error ? error.message : '恢复操作失败');
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: '应用', submenu: [
+    { label: '备份当前数据库…', accelerator: 'CmdOrCtrl+Shift+B', click: async () => {
+      if (!mainWindow) return;
+      const source = app.getPath('userData');
+      try {
+        const choice = await dialog.showOpenDialog(mainWindow, {title:'选择数据库备份保存目录', properties:['openDirectory','createDirectory']});
+        if (choice.canceled || !choice.filePaths[0]) return;
+        const modulePath = existsSync(join(app.getAppPath(),'production-profile.cjs')) ? 'production-profile.cjs' : 'scripts/production-profile.cjs';
+        const {runDatabaseOperation} = createRequire(import.meta.url)(join(app.getAppPath(),modulePath));
+        const file = await runDatabaseOperation('backupProductionDatabase',source,choice.filePaths[0]);
+        await dialog.showMessageBox({message:'数据库备份已完成',detail:file});
+      } catch (error) { dialog.showErrorBox('数据库备份失败',String(error)); }
+    } },
     { label: '安全恢复', submenu: [
       { label: '界面与服务维护', enabled: false },
       { label: '终止当前任务', click: () => invoke('terminateTask') },

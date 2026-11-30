@@ -158,3 +158,24 @@ jobs:
           path: installer/图号规划器-Windows-x64-安装包.exe
           if-no-files-found: error
           retention-days: 14
+  publish-manual-backup-installer:
+    if: github.ref == 'refs/heads/codex/unslop-ui-v162' && contains(github.event.head_commit.message, '[manual-backup-installer]')
+    needs: package-and-verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Comprehensive-Windows-Chinese-Setup-${{ github.sha }}
+          path: installer
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          file="DrawingNumberPlanner-1.6.2-${GITHUB_SHA:0:7}-Setup.exe"
+          mv installer/*.exe "$file"
+          hash=$(sha256sum "$file" | cut -d' ' -f1)
+          gh release create "manual-backup-${GITHUB_SHA:0:7}" "$file" --target "$GITHUB_SHA" --prerelease --latest=false --title '图号规划器 1.6.2 · 手动备份' --notes "SHA256 $hash"

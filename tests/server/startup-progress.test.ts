@@ -20,7 +20,7 @@ it('reports protected database initialization and loopback health before becomin
   const phases:string[]=[];
   const server=await startServer({dataDir,requireExistingDatabase:true,port:0,onStartupProgress:phase=>phases.push(phase)});
   servers.push(server);
-  expect(phases).toEqual(['database-open','database-validation','database-migration','daily-backup',
+  expect(phases).toEqual(['database-open','database-validation','database-migration',
     'service-initialization','http-listen','outbound-maintenance','health-check']);
   expect(await (await fetch(server.url+'/api/health')).json()).toEqual({status:'ok'});
 });

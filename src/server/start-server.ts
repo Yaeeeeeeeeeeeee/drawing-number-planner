@@ -14,7 +14,6 @@ import fastifyStatic from '@fastify/static';
 
 import { resolveAppPaths } from '../core/config/app-paths.js';
 import { BomService } from '../core/bom/bom-service.js';
-import { ensureDailyBackup } from '../core/backup/daily-backup.js';
 import { DictionaryService } from '../core/dictionaries/dictionary-service.js';
 import { DrawingQueryService } from '../core/drawings/drawing-query-service.js';
 import { FileRepository } from '../core/files/file-repository.js';
@@ -30,7 +29,6 @@ import { PlanningService } from '../core/planning/planning-service.js';
 import { ProductService } from '../core/products/product-service.js';
 import { QrService } from '../core/qr/qr-service.js';
 import { QrRepository } from '../core/qr/qr-repository.js';
-import { createDatabaseBackup } from '../db/backup.js';
 import { openDatabase } from '../db/database.js';
 import { migrateDatabase } from '../db/migrations.js';
 import { registerDictionaryRoutes } from './routes/dictionaries.js';
@@ -114,13 +112,8 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     options.onStartupProgress?.('database-migration');
     migrateDatabase(database, {
       databaseExists,
-      createBackup: () => createDatabaseBackup(database, paths.database, paths.backups, 'migration'),
+      createBackup() {},
     });
-    if (databaseExists) {
-      options.onStartupProgress?.('daily-backup');
-      const backup = ensureDailyBackup(database, paths.database, paths.backups);
-      if (backup.status === 'failed') console.error(`[backup] ${backup.error}`);
-    }
     options.onStartupProgress?.('service-initialization');
     server = Fastify({ logger: false, forceCloseConnections: true });
     let switchingDatabase = false;
@@ -225,9 +218,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }), tasks);
     registerPlanningRoutes(server, new PlanningService(database),new PlanningDraftStore(join(paths.baseDir,'planning-drafts.json')));
     registerBomRoutes(server, new BomService(database, () => workspaceSettings.get().workspaceRoot));
-    await registerImportRoutes(server, database, () => {
-      createDatabaseBackup(database, paths.database, paths.backups, 'import');
-    }, tasks);
+    await registerImportRoutes(server, database, () => {}, tasks);
     await registerEmailTemplateImportRoutes(server, database);
     registerTaskRoutes(server, tasks);
     if (options.rendererDir) await server.register(fastifyStatic, { root: options.rendererDir });

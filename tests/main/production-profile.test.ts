@@ -300,3 +300,15 @@ it('reports old database preparation and remembered-profile validation before re
   expect(stages).toEqual(['正在检查已保存的数据库']);
   expectOldPreserved(old);
 });
+
+it('shows startup progress before initializing a first-time fresh database', async () => {
+  const { input } = fixture();
+  const stages: string[] = [];
+  await prepareProductionProfile({...input, chooseMode: async () => 'fresh',
+    onProgress: (stage:string) => stages.push(stage),
+    initializeDatabase: (file:string) => {
+      expect(stages).toEqual(['正在创建并检查新数据库']);
+      return input.initializeDatabase(file);
+    },
+  });
+});

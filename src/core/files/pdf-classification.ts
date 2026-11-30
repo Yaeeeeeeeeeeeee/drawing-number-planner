@@ -1,7 +1,5 @@
 import {createHash} from 'node:crypto';
-import {dirname,join} from 'node:path';
 import type {PlannerDatabase} from '../../db/database.js';
-import {createDatabaseBackup} from '../../db/backup.js';
 import {FileError} from './file-errors.js';
 import {effectiveDrawingProductSql,getDrawingProductEvidence,canonicalProductSql} from '../drawings/drawing-product-evidence.js';
 import {resolveCanonicalProductId} from '../products/appearance-identity.js';
@@ -40,7 +38,6 @@ export class PdfClassificationRepository {
   if(input.confirmed!==true||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>2000) throw new FileError('PDF_CLEANUP_NOT_ALLOWED','请明确确认归纳并填写原因');
   const initial=this.preview(input);
   if(initial.fingerprint!==input.fingerprint) throw new FileError('PDF_PREVIEW_STALE','PDF 或目标已变化，请重新预览');
-  const backupPath=this.db.name===':memory:'?null:createDatabaseBackup(this.db,this.db.name,join(dirname(this.db.name),'backups'),'restore');
   return this.db.transaction(()=>{
    const preview=this.preview(input);
    if(preview.fingerprint!==input.fingerprint) throw new FileError('PDF_PREVIEW_STALE','PDF 或目标已变化，请重新预览');
@@ -50,7 +47,7 @@ export class PdfClassificationRepository {
     this.db.prepare(`insert into pdf_product_assignments(pdf_file_id,product_id,material_batch_id,revision,updated_at) values(?,?,?,1,?) on conflict(pdf_file_id) do update set product_id=excluded.product_id,material_batch_id=excluded.material_batch_id,revision=pdf_product_assignments.revision+1,updated_at=excluded.updated_at`).run(entry.id,input.productId,input.materialBatchId,now);
     this.db.prepare('update pdf_files set material_batch_id=? where id=?').run(input.materialBatchId,entry.id);
    }
-   return {updated:preview.entries.length,conflicts:preview.conflicts,backupPath};
+   return {updated:preview.entries.length,conflicts:preview.conflicts,backupPath:null};
   }).immediate();
  }
 }

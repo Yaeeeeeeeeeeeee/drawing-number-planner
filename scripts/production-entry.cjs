@@ -27,7 +27,7 @@ else app.whenReady().then(async()=>{
  while(true){attemptedDatabase=undefined;try{
  data=await prepareProductionProfile({forceSelection,appData:app.getPath('appData'),installationId,
   onProgress:showProgress,
-  chooseMode:async()=>{const {response}=await dialog.showMessageBox({type:'question',title:'图号规划器 · 选择数据库',message:'本次安装使用旧数据库还是新数据库？',detail:'使用旧数据库：选择原数据目录中的 planner.db，保留原设置和历史，程序会先备份再安全升级。创建新数据库：自动建立独立空库，无需选择文件，原有数据库和文件保持保留。完成选择后，日常启动沿用所选数据库。',buttons:['使用旧数据库','创建新数据库','取消'],defaultId:0,cancelId:2});return ['existing','fresh','cancel'][response];},
+  chooseMode:async()=>{const {response}=await dialog.showMessageBox({type:'question',title:'图号规划器 · 选择数据库',message:'本次安装使用旧数据库还是新数据库？',detail:'使用旧数据库：选择原数据目录中的 planner.db，保留原设置和历史，程序会检查兼容性。创建新数据库：自动建立独立空库，无需选择文件，原有数据库和文件保持保留。完成选择后，日常启动沿用所选数据库。',buttons:['使用旧数据库','创建新数据库','取消'],defaultId:0,cancelId:2});return ['existing','fresh','cancel'][response];},
   chooseDatabase:async()=>{const result=await dialog.showOpenDialog({title:'选择旧版数据目录中的 planner.db',defaultPath:app.getPath('appData'),properties:['openFile'],filters:[{name:'图号规划器数据库',extensions:['db']}]});if(!result.canceled)attemptedDatabase=result.filePaths[0];return result.canceled?null:result.filePaths[0];},
   initializeDatabase:database=>require('./initialize-empty-acceptance.cjs').initializeEmptyAcceptanceDatabase(database),
   verifyStartup:async data=>{
@@ -48,7 +48,7 @@ else app.whenReady().then(async()=>{
  }}
  if(!data){console.info('[production-profile] selection cancelled');app.quit();return;}console.info('[production-profile] selected existing/fresh data; loading application');app.setPath('userData',data);
  if (progress) {
-   await showProgress('正在启动图号规划器');
+   await showProgress('正在启动本地服务，完成后将自动打开主界面');
    app.once('browser-window-created', (_event, window) => window.once('show', closeProgress));
  }
  await import('./dist/main/index.js');console.info('[production-profile] application module loaded');

@@ -5,10 +5,10 @@ const { randomUUID } = require('node:crypto');
 // Run native SQLite on a separate Electron-as-Node process so Windows can
 // continue painting and dispatching input throughout validation and backup.
 const operations = ['validateProductionDatabase', 'backupProductionDatabase', 'prepareExistingProductionDatabase'];
-function runDatabaseOperation(operation, file) {
+function runDatabaseOperation(operation, file, ...args) {
   const {fork} = require('node:child_process');
   return new Promise((resolve, reject) => {
-    const child = fork(__filename, [operation, file], {
+    const child = fork(__filename, [operation, file, ...args], {
       execArgv: [], windowsHide: true, env: {...process.env, ELECTRON_RUN_AS_NODE: '1'},
     });
     let reply;
@@ -23,7 +23,7 @@ function runDatabaseOperation(operation, file) {
 if (require.main === module && process.send && operations.includes(process.argv[2])) {
   (async () => {
     try {
-      const value = await require('./initialize-empty-acceptance.cjs')[process.argv[2]](process.argv[3]);
+      const value = await require('./initialize-empty-acceptance.cjs')[process.argv[2]](...process.argv.slice(3));
       process.send({ok:true, value});
     } catch (error) {
       process.exitCode = 1;
@@ -33,7 +33,7 @@ if (require.main === module && process.send && operations.includes(process.argv[
 }
 
 /** Ask once per installation, then reuse the chosen database. Never reset old data. */
-async function prepareProductionProfile({ appData, installationId, chooseMode, chooseDatabase, initializeDatabase, databaseSafety, forceSelection = false, beforeSwitch, verifyStartup, currentDataDir, confirmDatabase, activate, onProgress }) {
+async function prepareProductionProfile({ appData, installationId, chooseMode, chooseDatabase, initializeDatabase, databaseSafety, forceSelection = false, beforeSwitch, verifyStartup, confirmDatabase, activate, onProgress }) {
   const home = path.join(appData, 'DrawingNumberPlanner');
   const config = path.join(home, 'profile.json');
   const pending = path.join(home, 'profile-switch-pending.json');
@@ -85,18 +85,6 @@ async function prepareProductionProfile({ appData, installationId, chooseMode, c
 
   const mode = await chooseMode();
   if (mode === 'cancel') return null;
-  const protectCurrent = async () => {
-    if (beforeSwitch) await beforeSwitch();
-    const current = currentDataDir ?? saved?.dataDir;
-    if (current) {
-      rejectLink(current);
-      rejectLink(path.join(current, 'planner.db'));
-      // Missing/corrupt current databases cannot supply a verified backup.
-      // Preserve the profile and let native recovery/reselection be retried.
-      await onProgress?.('正在备份当前数据库');
-      await safety.backupProductionDatabase(current);
-    }
-  };
   let data;
   if (mode === 'existing') {
     let file = await chooseDatabase();
@@ -124,11 +112,12 @@ async function prepareProductionProfile({ appData, installationId, chooseMode, c
     await onProgress?.('正在检查旧数据库的完整性与兼容性');
     const summary = await validateDatabase(file);
     if (confirmDatabase && !await confirmDatabase({path:file, ...summary})) return null;
-    await protectCurrent();
+    await beforeSwitch?.();
     await onProgress?.('正在准备所选数据库');
     await safety.prepareExistingProductionDatabase(file);
   } else if (mode === 'fresh') {
-    await protectCurrent();
+    await beforeSwitch?.();
+    await onProgress?.('正在创建并检查新数据库');
     fs.mkdirSync(home, { recursive: true });
     const defaultData = path.join(home, 'data');
     rejectLink(defaultData);
@@ -172,4 +161,4 @@ async function prepareProductionProfile({ appData, installationId, chooseMode, c
   }
   return data;
 }
-module.exports = { prepareProductionProfile };
+module.exports = { prepareProductionProfile, runDatabaseOperation };

@@ -48,7 +48,7 @@ describe('PDF classification',()=>{
   try {
    expect(f.repository.search({unassociatedProduct:true}).total).toBe(12);
    const preview=f.classification.preview(input);expect(preview.entries).toHaveLength(12);expect(preview.entries.every(e=>e.previousProductId===null)).toBe(true);
-   const result=f.classification.apply({...input,fingerprint:preview.fingerprint,confirmed:true,reason:'verified twelve files'});expect(result.updated).toBe(12);expect(result.backupPath).toBeTruthy();
+   const result=f.classification.apply({...input,fingerprint:preview.fingerprint,confirmed:true,reason:'verified twelve files'});expect(result.updated).toBe(12);expect(result.backupPath).toBeNull();
    expect(f.repository.search({productId:f.b.id,materialBatchId:f.batchB}).total).toBe(12);expect(f.repository.navigation().products).toContainEqual({productId:f.b.id,count:12});
    expect(f.db.prepare('select product_id from material_batches where id=?').get(f.batchB)).toEqual({product_id:f.a.id});
    expect(f.db.prepare('select count(*) n from pdf_product_assignment_audit').get()).toEqual({n:12});

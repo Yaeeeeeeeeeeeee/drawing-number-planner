@@ -17,22 +17,18 @@ function fixture(legacy = false) {
   else initializeEmptyAcceptanceDatabase(file);
   return {root, file};
 }
-it('rehearses a genuine v15 ledger without changing bytes, then backs up before upgrading', () => {
+it('rehearses a genuine v15 ledger without changing bytes, then upgrades without an automatic backup', () => {
   const {root, file} = fixture(true), original = readFileSync(file);
   validateProductionDatabase(file);
   expect(readFileSync(file).equals(original)).toBe(true);
   expect(readdirSync(root)).toEqual(['planner.db']);
   prepareExistingProductionDatabase(file);
-  const backups = readdirSync(join(root, 'backups'));
-  expect(backups).toHaveLength(1);
-  const backup = new Database(join(root, 'backups', backups[0]!), {readonly:true});
+  expect(readdirSync(root)).not.toContain('backups');
   const upgraded = new Database(file, {readonly:true});
   try {
-    expect(backup.pragma('integrity_check', {simple:true})).toBe('ok');
-    expect(backup.prepare('SELECT max(version) AS v FROM schema_migrations').get()).toEqual({v:15});
     expect(upgraded.prepare('SELECT max(version) AS v FROM schema_migrations').get()).toEqual({v:26});
     expect(upgraded.pragma('foreign_key_check')).toEqual([]);
-  } finally { backup.close(); upgraded.close(); }
+  } finally { upgraded.close(); }
 });
 it('validates committed WAL pages without touching any source file and backs them up independently', () => {
   const {root, file} = fixture();
@@ -44,7 +40,7 @@ it('validates committed WAL pages without touching any source file and backs the
     validateProductionDatabase(file);
     expect(readdirSync(root)).toEqual(files);
     files.forEach((name, index) => expect(readFileSync(join(root, name)).equals(bytes[index])).toBe(true));
-    const backup = new Database(backupProductionDatabase(root), {readonly:true});
+    const backup = new Database(backupProductionDatabase(root,join(root,"manual")), {readonly:true});
     try { expect(backup.prepare('SELECT value FROM wal_evidence').get()).toEqual({value:'committed WAL'}); }
     finally { backup.close(); }
   } finally { db.close(); }

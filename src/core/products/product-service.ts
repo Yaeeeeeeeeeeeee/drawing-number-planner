@@ -1,5 +1,3 @@
-import {dirname,join} from 'node:path';
-import {createDatabaseBackup} from '../../db/backup.js';
 import type { PlannerDatabase } from '../../db/database.js';
 import { ensureProductIdentity, listRawProductIds, resolveCanonicalProductId } from './appearance-identity.js';
 import { DrawingAssociationService } from '../drawings/drawing-association-service.js';
@@ -91,10 +89,6 @@ export class ProductService {
       throw new ProductError('INVALID_HISTORICAL_CANDIDATE', '历史产品候选信息不完整');
     }
     // This action repairs retained historical ownership; back up before its outer transaction.
-    if(this.database.name!==':memory:'&&this.database.name!==''){
-      if(this.database.inTransaction)throw new ProductError('INVALID_HISTORICAL_CANDIDATE','历史产品确认必须在独立事务中执行，以便先创建备份');
-      createDatabaseBackup(this.database,this.database.name,join(dirname(this.database.name),'backups'),'restore');
-    }
     return this.database.transaction(() => {
       const candidate = this.listHistoricalCandidates().items.find((item) => item.productCategory === input.productCategory
         && item.sku === input.sku && item.model === input.model);
