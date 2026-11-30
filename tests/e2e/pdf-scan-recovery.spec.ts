@@ -270,6 +270,7 @@ test('drains a blocked file read before retry and starts the replacement child o
     await page.goto(connection.url);
     if (!await nav.isVisible()) await page.getByRole('button', {name: '展开导航', exact: true}).click();
     await nav.getByRole('button', {name: 'PDF 文件中心', exact: true}).click();
+    await page.locator('[popovertarget="pdf-scan-status"]').click();
     await expect(page.getByText(`扫描记录 #${retry.scanId}`, {exact: false})).toBeVisible();
     await page.screenshot({path: join(output, 'recovered-scan.png')});
 

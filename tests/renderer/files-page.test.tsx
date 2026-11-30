@@ -686,3 +686,23 @@ it('distinguishes an empty PDF index from filtered no-results and offers retry f
  api.searchPdfFiles.mockRejectedValueOnce(new Error('索引离线'));fireEvent.change(screen.getByLabelText('文件关键词'),{target:{value:'重试'}});expect(await screen.findByRole('alert')).toHaveTextContent('索引离线');
  fireEvent.click(screen.getByRole('button',{name:'重新加载 PDF'}));await waitFor(()=>expect(screen.queryByRole('alert')).not.toBeInTheDocument());expect(screen.getByLabelText('文件关键词')).toHaveValue('重试');
 });
+
+it('restores a cached directory immediately and ignores a late response from the previous directory', async () => {
+  Object.defineProperty(window,'innerWidth',{configurable:true,value:1600});
+  const api = apiFixture(true);
+  Object.assign(api,{previewPdfManagement:vi.fn()});
+  render(<FilesPage api={api as never}/>);
+  const checkbox = await screen.findByRole('checkbox',{name:`选择 ${file.fileName}`});
+  fireEvent.click(checkbox);
+  let resolveProduct!: (value:unknown)=>void;
+  api.searchPdfFiles.mockImplementationOnce(()=>new Promise(resolve=>{resolveProduct=resolve;}));
+  fireEvent.click(await screen.findByRole('button',{name:'待关联产品'}));
+  expect(screen.getByText('已选 1 条')).toBeVisible();
+  const requests=api.searchPdfFiles.mock.calls.length;
+  fireEvent.click(screen.getByRole('button',{name:'全部文件'}));
+  expect(screen.getByRole('checkbox',{name:`选择 ${file.fileName}`})).toBeChecked();
+  expect(api.searchPdfFiles.mock.calls).toHaveLength(requests);
+  await act(async()=>resolveProduct({items:[],total:0,page:1,pageSize:100}));
+  expect(screen.getByRole('checkbox',{name:`选择 ${file.fileName}`})).toBeChecked();
+  expect(api.scanPdfFiles).not.toHaveBeenCalled();
+});
