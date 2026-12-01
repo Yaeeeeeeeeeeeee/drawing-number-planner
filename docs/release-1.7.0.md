@@ -1,6 +1,8 @@
 # 图号规划器 V1.7 正式版
 
-应用版本 `1.7.0`，SQLite Schema `27`。本版本等待构建验证和用户验收。
+应用版本 `1.7.0`，SQLite Schema `27`。本版本已通过 Windows 自动化安装与业务回归，待用户验收。
+
+[安装程序和校验文件](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-validation-e49a232) · [开发与验收报告](v1.7.0-development-and-acceptance.md)
 
 ## 版本变更
 

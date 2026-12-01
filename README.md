@@ -4,7 +4,9 @@
 
 ## V1.7 正式版
 
-应用版本号为 `1.7.0`，数据库为 Schema 27。发布分支等待 Windows 验证和用户验收。见 [V1.7 版本变更](docs/release-1.7.0.md)。
+应用版本号为 `1.7.0`，数据库为 Schema 27。Windows 自动化安装与业务回归已通过，待用户验收。见 [V1.7 版本变更](docs/release-1.7.0.md)及[开发与验收报告](docs/v1.7.0-development-and-acceptance.md)。
+
+[下载 V1.7 Windows 安装程序和 SHA256](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-validation-e49a232)。
 
 - PDF 文件中心可拖动保存类目及同类型号顺序，图号规划、产品档案和图号库共用。
 - 图号规划首步按可用宽度调整产品选择和资料配置的布局。新建图号单选，批量规划多选。
