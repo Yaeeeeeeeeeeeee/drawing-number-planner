@@ -29,6 +29,16 @@ async function observationScope(page,state){return require('./verify-packaging-r
 
 function qrState(file,name){const all=snapshot(file),code=all.product_qr_codes.find(row=>row.name===name);assert.ok(code,'Committed QR must exist in actual SQLite');const links=all.qr_manual_links.filter(row=>row.qr_code_id===code.id);return{code,links,files:links.map(link=>all.qr_manual_files.find(row=>row.id===link.file_id)),audit:all.qr_manual_audit.filter(row=>row.qr_code_id===code.id)};}
 async function go(page,label){const navigation=page.getByRole('navigation',{name:'主导航'});if(!await navigation.isVisible())await page.getByRole('button',{name:'展开导航',exact:true}).click();await navigation.getByRole('button',{name:label,exact:true}).click();await page.getByRole('heading',{name:label==='图号规划 / 更新包材'?'图号规划':label,exact:true}).waitFor();}
+async function showCatalog(page, name) {
+ const catalog=page.getByRole('navigation',{name,exact:true});
+ if(!await catalog.isVisible())await page.getByRole('button',{name:'产品／批次导航',exact:true}).click();
+ await catalog.waitFor();
+ return catalog;
+}
+async function closeCatalogDrawer(page) {
+ const drawer=page.getByRole('dialog',{name:'产品／批次导航',exact:true});
+ if(await drawer.isVisible()) await drawer.getByRole('button',{name:'关闭产品导航',exact:true}).click();
+}
 async function assertQrListLayout(page,label){
  const table=page.locator('.products-with-qr > .table-wrap > table');await table.waitFor();
  const expected=['SKU','型号','品牌','产品类别','产品状态','说明书','售后卡','菜谱','操作'];
@@ -150,14 +160,17 @@ async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog
   await page.screenshot({path:path.join(evidence,'Windows-PDF-目录归类-无图号确认.png')});report.pdfDirectoryClassification={actualScan:true,productCount:list.total,listCount:list.total,newScopedFiles:2,oldOutOfScopeIndexRowsPreserved:true,matchedAndUnmatchedPreserved:true,unconfirmedDrawingStillUnassociated:true,noBindingWrites:true,originalFileHashesPreserved:true};
   // Regressions: real renderer JSON requests and filtered counts must not change catalog membership.
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1920,1080));
-  const catalog=page.getByRole('navigation',{name:'资料导航'});await catalog.waitFor();
+  const catalog=await showCatalog(page,'资料导航');
   const productBranch=catalog.locator('.pdf-nav-product').filter({has:page.getByRole('button',{name:'产品 SKU · M1',exact:true})});
   const expandProduct=productBranch.locator('.pdf-nav-expand').first();if(await expandProduct.getAttribute('aria-expanded')==='false')await expandProduct.click();
+  await closeCatalogDrawer(page);
   const fileFilters=page.getByRole('complementary',{name:'PDF 筛选',exact:true});
   const setFileFilter=async(field,value)=>{if(!await fileFilters.isVisible())await page.getByRole('button',{name:'筛选',exact:true}).click();await fileFilters.getByRole('combobox',{name:field,exact:true}).selectOption(value);await fileFilters.getByRole('button',{name:'关闭',exact:true}).click();};
   const fileSearch=page.getByRole('searchbox',{name:'文件关键词',exact:true});
   await fileSearch.fill('no-file-matches-this-filter');await page.getByRole('heading',{name:'没有符合条件的 PDF',exact:true}).waitFor();
-  assert.ok(await productBranch.getByRole('button',{name:'批次 首批大货',exact:true}).count(),'Searching the list must keep the real batch under its product');
+  await showCatalog(page,'资料导航');
+  await productBranch.getByRole('button',{name:'批次 首批大货',exact:true}).waitFor();
+  await closeCatalogDrawer(page);
   await page.getByRole('button',{name:'清除搜索',exact:true}).click();await page.getByRole('checkbox',{name:`选择 ${path.basename(unmatchedPdf)}`,exact:true}).waitFor();
   const managementActions=[['ignore','排除所选文件'],['restore','恢复所选文件'],['clear','移除文件记录']];
   for(const [action,button]of managementActions){
@@ -183,15 +196,17 @@ async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog
   assert.ok(drawingCounts.products.some(item=>item.productId===5&&item.count>0));
   assert.ok(snapshot(path.join(legacy,'planner.db')).drawing_association_audit.length>0);
   await page.screenshot({path:path.join(evidence,'Windows-图号一键归类-真实保存.png')});
-  const drawingCatalog=page.getByRole('navigation',{name:'图号导航'});
+  const drawingCatalog=await showCatalog(page,'图号导航');
   const drawingBranch=drawingCatalog.locator('.pdf-nav-product').filter({has:page.getByRole('button',{name:'产品 M1',exact:true})});
-  await drawingBranch.waitFor();
+  await drawingBranch.waitFor();await closeCatalogDrawer(page);
   await page.getByLabel('关键词',{exact:true}).fill('no-drawing-matches-this-filter');await page.getByRole('button',{name:'查询',exact:true}).click();
   await page.getByRole('heading',{name:'没有符合查询条件的图号',exact:true}).waitFor();
   // Scan-only batches do not establish drawing business usage. Check the real product,
   // while renderer tests separately cover batches with explicit BOM/outbound usage.
+  await showCatalog(page,'图号导航');
   await drawingBranch.getByRole('button',{name:'产品 M1',exact:true}).getByLabel('0 个图号',{exact:true}).waitFor();
   await page.screenshot({path:path.join(evidence,'Windows-图号筛选零结果-保留产品目录.png')});
+  await closeCatalogDrawer(page);
   await page.getByLabel('关键词',{exact:true}).fill('');await page.getByRole('button',{name:'查询',exact:true}).click();
   report.drawingCatalogRefresh={productVisibleAfterClassification:true,zeroCountKeepsProduct:true};
   await page.getByRole('button',{name:'02.0209.010.0401002',exact:true}).click();

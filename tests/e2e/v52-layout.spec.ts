@@ -96,7 +96,8 @@ test('V5.2 real indexed tables keep width, alignment, icon actions and frozen co
     await expect(filterPanel).toHaveCSS('position','fixed');
     await filterPanel.getByRole('button',{name:'关闭',exact:true}).click();
     await section.getByRole('button',{name:'全选已加载文件',exact:true}).click();
-    const toolbar=section.getByRole('region',{name:'PDF 索引管理'});const buttons=toolbar.getByRole('button');expect(await buttons.count()).toBe(6);
+    const toolbar=section.getByRole('region',{name:'PDF 索引管理'});const buttons=toolbar.getByRole('button');expect(await buttons.count()).toBe(7);
+    await expect(toolbar.getByRole('button',{name:'查看已选文件'})).toBeVisible();
     const rects=await buttons.evaluateAll(nodes=>nodes.map(node=>({y:node.getBoundingClientRect().y,h:node.getBoundingClientRect().height,icon:!!node.querySelector('svg'),text:node.textContent})));
     expect(Math.max(...rects.map(r=>r.y))-Math.min(...rects.map(r=>r.y))).toBeLessThan(2);
     expect(rects.every(r=>r.icon&&r.text==='')).toBe(true);
