@@ -77,7 +77,7 @@ test('shows the real watcher owner while rejecting concurrent scans without chan
       pdfHashes: [first, second].map(path => digest(readFileSync(path))),
     });
     const before = snapshot();
-    expect(before.schemaVersion).toBe(26);
+    expect(before.schemaVersion).toBe(27);
     expect(before.files).toHaveLength(1);
     expect(before.protected.drawing_appearance_bindings).toMatchObject([{ appearance_version_id: versionId }]);
     expect(before.protected.product_appearance_versions).toHaveLength(1);

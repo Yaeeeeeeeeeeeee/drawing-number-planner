@@ -1,6 +1,12 @@
 # 安装、升级与恢复
 
-## 安装
+## V1.7 安装与升级
+
+V1.7 的安装包为 `DrawingNumberPlanner-1.7.0-Windows-x64-Setup.exe`。交付时请核对同页发布的 `SHA256SUMS.txt`。版本及数据库兼容性见 [V1.7 版本变更](release-1.7.0.md)。
+
+升级前请手动保留原数据目录。程序内可通过「应用 → 备份当前数据库…」保存 SQLite 数据库副本。完整资料、工作目录和附件按实际位置手动保留。进入新版后原库按事务升级到 Schema 27，若要退回旧程序，选用升级前的数据库副本。
+
+## v1.6.2 历史安装步骤
 
 1. 从 v1.6.2 Release 下载 `DrawingNumberPlanner-1.6.2-Windows-x64-Setup.exe`，可对照同页 `SHA256SUMS.txt` 核验。
 2. 关闭正在运行的旧版。中文安装向导中选择安装路径；“浏览”可选择桌面、中文子文件夹及 Windows 已重定向的桌面位置。直接选桌面根时使用其中独立的 `DrawingNumberPlanner` 子目录。
@@ -9,7 +15,7 @@
 
 稳定配置位于 `%APPDATA%\DrawingNumberPlanner\profile.json`，保存数据目录及已完成选择的安装标识；业务数据及 `settings.json` 保留在已选目录。通过应用安全恢复入口可以重新选择数据目录。安装和卸载均不清除业务目录。
 
-## 升级
+## v1.6.2 历史升级步骤
 
 升级前关闭程序，完整备份数据目录，包括 `planner.db`、存在时的 WAL/SHM、`settings.json`、`backups` 和托管附件；原始资料及外发文件另按原位置保留。不要只复制仍在写入中的单一数据库文件。
 

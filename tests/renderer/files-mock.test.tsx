@@ -99,6 +99,10 @@ describe('PDF renderer-only preview isolation', () => {
     await screen.findByText('已清理 1 条缺失 PDF 索引记录');
     expect(screen.queryByText('说明书-001-源文件')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '扫描资料库' }));
+    const status = document.getElementById('pdf-scan-status')!;
+    // jsdom does not execute the popover target's native default action.
+    if (typeof status.showPopover === 'function') status.showPopover();
+    else status.removeAttribute('popover');
     fireEvent.click(await screen.findByRole('button', { name: '取消模拟扫描' }));
     await screen.findByRole('alert');
     expect(real).not.toHaveBeenCalled(); expect(network).not.toHaveBeenCalled(); expect(desktop).not.toHaveBeenCalled();

@@ -182,3 +182,22 @@ describe('product API', () => {
     await app.close();
   });
 });
+
+it('saves category and same-category model ordering and rejects stale or cross-category moves', async () => {
+  const service = new ProductService(db);
+  const create = (model: string, productCategory: string) =>
+    service.create({...refs,sku:model,model,productCategory}).id;
+  const first = create('FIRST','冰柜'), second = create('SECOND','冰柜'), other = create('OTHER','冰箱');
+  const app = Fastify();
+  registerProductRoutes(app,service);
+  try {
+    const put = (payload: object) => app.inject({method:'PUT',url:'/api/products/catalog-order',payload});
+    expect((await put({kind:'category',expected:['冰柜','冰箱'],order:['冰箱','冰柜']})).statusCode).toBe(200);
+    expect((await put({kind:'product',category:'冰柜',expected:[first,second],order:[second,first]})).statusCode).toBe(200);
+    expect((await put({kind:'product',category:'冰柜',expected:[first,second],order:[second,first]})).statusCode).toBe(409);
+    expect((await put({kind:'product',category:'冰柜',expected:[second,first],order:[other,first]})).statusCode).toBe(409);
+    const added = create('NEW','冰柜'), category = create('M3','洗衣机');
+    expect(new ProductService(db).list({status:'all'}).items.map(entry=>entry.id)).toEqual([other,second,first,added,category]);
+    expect(service.list({productCategory:'冰柜'}).items.map(entry=>entry.id)).toEqual([second,first,added]);
+  } finally { await app.close(); }
+});

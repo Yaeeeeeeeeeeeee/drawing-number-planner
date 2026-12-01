@@ -73,3 +73,31 @@
 }
 .file-workspace .pdf-nav-state.current { background: #4d8662; }
 .file-workspace .module-navigation.module-drawer { width: min(340px, calc(100vw - 32px)); }
+
+:is(.file-workspace, .drawing-workspace) .module-navigation.module-drawer {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+.files-navigation-anchor:empty, .drawing-navigation-anchor:empty { display: none; }
+:is(.files-navigation-anchor, .drawing-navigation-anchor) .module-navigation-toggle {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+}
+
+.catalog-order-handle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  min-block-size: 28px;
+  color: var(--ws-muted, #666);
+  background: none;
+  border: 0;
+  touch-action: none;
+  cursor: grab;
+}
+.catalog-order-handle:active { cursor: grabbing; }
+[data-order-insert="before"] { box-shadow: inset 0 2px var(--ws-muted, #666); }
+[data-order-insert="after"] { box-shadow: inset 0 -2px var(--ws-muted, #666); }

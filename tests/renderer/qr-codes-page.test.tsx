@@ -218,3 +218,21 @@ it('applies input and dropdown filters together and resets all fields with one a
  expect(screen.getByLabelText('SKU / 型号')).toHaveValue('');
  expect(screen.getByLabelText('用途')).toHaveValue('');
 });
+
+it('keeps the embedded product workspace mounted while opening and closing QR details', async () => {
+  const api = apiFor();
+  render(<QrCodesPage api={api as never} renderProducts={workspace=><section aria-label="产品档案">
+    <input aria-label="搜索产品" defaultValue="保留筛选"/>
+    {workspace.purposeCell(product as never,'user_manual',()=>{})}
+    {workspace.details(product as never)}
+  </section>}/>);
+  await screen.findByRole('button',{name:'查看 ZU70SD 使用说明'});
+  expect(screen.getAllByRole('columnheader').map(header=>header.textContent))
+    .toEqual(['用途','关联文件','网址','二维码状态','操作']);
+  fireEvent.click(screen.getByRole('button',{name:'详情'}));
+  const drawer=await screen.findByRole('dialog',{name:'ZU70SD 使用说明'});
+  expect(within(drawer).getByRole('button',{name:'保存二维码信息'})).toBeVisible();
+  fireEvent.click(within(drawer).getByRole('button',{name:'返回列表'}));
+  expect(screen.getByLabelText('搜索产品')).toHaveValue('保留筛选');
+  expect(screen.getByRole('button',{name:'详情'})).toBeVisible();
+});

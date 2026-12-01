@@ -12,6 +12,7 @@ interface ProductsProps {
   products:ProductView[];
   appearances:DictionaryItemView[];
   disabled:boolean;
+  preview?:string;
   onChange(next:PlanningDraftInput):void;
 }
 
@@ -28,7 +29,7 @@ function productRequirements(product:ProductView|undefined,appearanceId:number|u
   return [product.status!=='active'?'产品已停用':'',!product.brandId?'缺少品牌':'',!product.productSizeId?'缺少品类尺寸':'',!appearanceId?'请选择外观':''].filter(Boolean).join('；');
 }
 
-export function PlanningProducts({mode,draft,products,appearances,disabled,onChange}:ProductsProps) {
+export function PlanningProducts({mode,draft,products,appearances,disabled,preview,onChange}:ProductsProps) {
   const [category,setCategory]=useState(''),[appearance,setAppearance]=useState('');
   const batch=mode==='batch';
   const visible=products.filter(product=>product.status==='active'&&(batch||!category||product.productCategory===category));
@@ -48,13 +49,18 @@ export function PlanningProducts({mode,draft,products,appearances,disabled,onCha
   const single=draft.groups[0];
   const singleProduct=single&&selectedProduct(single);
 
-  return <fieldset disabled={disabled} className="planning-inputs">
+  return <fieldset disabled={disabled} className="planning-inputs planning-product-step">
+    <div className="planning-product-columns">
+    <section className="planning-product-choices" aria-label="产品选择">
     {!batch&&<div className="planning-fields"><label>产品类别<select aria-label="产品类别" value={category} onChange={event=>{
       const next=event.target.value;
       setCategory(next);
       if(next&&single&&singleProduct?.productCategory!==next)updateSelection([]);
-    }}><option value="">全部类别</option>{[...new Set(products.map(product=>product.productCategory))].sort().map(name=><option key={name}>{name}</option>)}</select></label></div>}
-    <ProductLinePicker products={visible} mode={batch?'multiple':'single'} label={batch?'选择产品型号':'产品型号'} selectedIds={draft.groups.map(group=>group.productId)} onChange={updateSelection} disabled={disabled}/>
+    }}><option value="">全部类别</option>{[...new Set(products.map(product=>product.productCategory))].map(name=><option key={name}>{name}</option>)}</select></label></div>}
+    <ProductLinePicker collapsible products={visible} mode={batch?'multiple':'single'} label={batch?'选择产品型号':'产品型号'} selectedIds={draft.groups.map(group=>group.productId)} onChange={updateSelection} disabled={disabled}/>
+    </section>
+    <section className="planning-product-configuration" aria-label="产品资料配置">
+    {draft.groups.length===0&&<p className="muted-text">请选择产品型号。</p>}
     {batch&&draft.groups.length>0&&<section className="planning-appearance-editor" aria-label="已选型号外观">
       <div className="planning-section-title"><h2>已选型号外观</h2><div className="planning-appearance-actions">
         <label>统一外观<select value={appearance} onChange={event=>setAppearance(event.target.value)}><option value="">请选择</option>{dictionaryOptions(appearances)}</select></label>
@@ -90,6 +96,9 @@ export function PlanningProducts({mode,draft,products,appearances,disabled,onCha
       <label>外观<select value={single.appearanceId??''} onChange={event=>updateAppearance(single,Number(event.target.value)||undefined)}><option value="">请选择</option>{dictionaryOptions(appearances)}</select></label>
       {productRequirements(singleProduct,single.appearanceId)&&<p className="error-banner">{productRequirements(singleProduct,single.appearanceId)}</p>}
     </article></div>}
+    <p className="planning-empty-preview">图号预览：{preview ?? '暂无候选图号'}</p>
+    </section>
+    </div>
   </fieldset>;
 }
 

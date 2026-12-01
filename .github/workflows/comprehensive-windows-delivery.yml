@@ -1,7 +1,7 @@
 name: Stable Windows build and installed verification
 on:
   push:
-    branches: [codex/unslop-ui-v162, codex/v3-business-ui-20261022, codex/v16-corrections-20261111]
+    branches: [codex/dec01-ui, codex/unslop-ui-v162, codex/v3-business-ui-20261022, codex/v16-corrections-20261111]
     paths:
       - 'src/**'
       - 'tests/**'
@@ -76,7 +76,8 @@ jobs:
             choco install innosetup --yes --no-progress
             if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
           }
-          & $compiler "/DPackageRoot=$((Resolve-Path Comprehensive-Windows).Path)" "/DInstallerOutput=$((Resolve-Path installer).Path)" scripts/comprehensive-windows-installer.iss
+          $version = (Get-Content Comprehensive-Windows/resources/app/package.json -Raw | ConvertFrom-Json).version
+          & $compiler "/DApplicationVersion=$version" "/DPackageRoot=$((Resolve-Path Comprehensive-Windows).Path)" "/DInstallerOutput=$((Resolve-Path installer).Path)" scripts/comprehensive-windows-installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'Chinese installer compilation failed' }
           Get-FileHash -Algorithm SHA256 -LiteralPath "installer/图号规划器-Windows-x64-安装包.exe" | ForEach-Object { Write-Host "Installer EXE SHA256 $($_.Hash)" }
           & ./scripts/verify-p4-chinese-installer.ps1 -SetupPath 'installer/图号规划器-Windows-x64-安装包.exe' -OutputDirectory 'installer'
@@ -179,3 +180,24 @@ jobs:
           mv installer/*.exe "$file"
           hash=$(sha256sum "$file" | cut -d' ' -f1)
           gh release create "manual-backup-${GITHUB_SHA:0:7}" "$file" --target "$GITHUB_SHA" --prerelease --latest=false --title '图号规划器 1.6.2 · 手动备份' --notes "SHA256 $hash"
+  publish-v17-validation-installer:
+    if: github.ref == 'refs/heads/codex/dec01-ui' && contains(github.event.head_commit.message, '[v17-validation]')
+    needs: package-and-verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Comprehensive-Windows-Chinese-Setup-${{ github.sha }}
+          path: installer
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          file=DrawingNumberPlanner-1.7.0-Windows-x64-Setup.exe
+          mv installer/*.exe "$file"
+          sha256sum "$file" > SHA256SUMS.txt
+          gh release create "v1.7.0-validation-${GITHUB_SHA:0:7}" "$file" SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --latest=false --title '图号规划器 V1.7 正式版 · 待用户验收' --notes '已完成自动化 Windows 安装验证，等待用户验收。'

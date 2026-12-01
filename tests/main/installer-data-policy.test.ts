@@ -13,6 +13,15 @@ describe('empty Windows installer data policy', () => {
     expect(installer).toContain("RequestedDirectory := ExpandConstant('{param:DIR|}')");
     expect(installer).toContain('HasOldAcceptanceSeed(RequestedDirectory)');
     expect(installer).toContain("HasOldAcceptanceSeed(ExpandConstant('{app}'))");
-    expect(installer).not.toMatch(/\[InstallDelete\]|DelTree\s*\(|DeleteFile\s*\(|RemoveDir\s*\(/i);
+    const cleanup = installer.indexOf('procedure CurUninstallStepChanged');
+    const installCode = cleanup < 0 ? installer : installer.slice(0, cleanup);
+    expect(installCode).not.toMatch(/\[InstallDelete\]|DelTree\s*\(|DeleteFile\s*\(|RemoveDir\s*\(/i);
+    if (cleanup >= 0) {
+      const uninstallCode = installer.slice(cleanup);
+      expect(uninstallCode).toContain('or UninstallSilent then Exit');
+      expect(uninstallCode).toContain('LegacyBackupName(Item.Name)');
+      expect(uninstallCode).toContain('if not Approved then Exit');
+      expect(uninstallCode).not.toMatch(/DelTree\s*\(|DeleteFile\s*\([^)]*planner\.db/i);
+    }
   });
 });

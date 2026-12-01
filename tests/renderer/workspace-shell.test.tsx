@@ -114,26 +114,26 @@ describe('floating workspace navigation', () => {
 
 });
 
-it('groups the eleven workflows into daily work, product details and data sources with distinct icons',()=>{
+it('groups the ten workflows into daily work, product details and data sources with distinct icons',()=>{
  viewport(false);
  try{
   const {container}=render(<AppShell api={{} as PlannerApi}/>);
-  const expected=[['日常工作','图号规划 / 更新包材','制图任务','BOM 管理','外发资料'],['产品明细','产品档案','图号库','二维码管理'],['数据来源','PDF 文件中心','包材模板','编码字典','迁移检查']];
+  const expected=[['日常工作','图号规划 / 更新包材','制图任务','BOM 管理','外发资料'],['产品明细','产品档案','图号库'],['数据来源','PDF 文件中心','包材模板','编码字典','迁移检查']];
   const groups=container.querySelectorAll('nav[aria-label="主导航"] .nav-group');
   expect(Array.from(groups).map(group=>group.querySelector('p')?.textContent)).toEqual(expected.map(group=>group[0]));
   expected.forEach((group,index)=>expect(Array.from(groups[index].querySelectorAll('button')).map(button=>button.textContent)).toEqual(group.slice(1)));
   const icons=Array.from(container.querySelectorAll('nav[aria-label="主导航"] button svg'));
-  expect(icons).toHaveLength(11);expect(new Set(icons.map(icon=>icon.innerHTML)).size).toBe(11);
+  expect(icons).toHaveLength(10);expect(new Set(icons.map(icon=>icon.innerHTML)).size).toBe(10);
  }finally{vi.unstubAllGlobals();}
 });
 
-it('retains the QR page DOM and marks it inactive between module visits',()=>{
+it('retains the QR workspace with the product archive between module visits',()=>{
  viewport(false);
  try{
-  render(<AppShell api={{} as PlannerApi}/>);fireEvent.click(screen.getByRole('button',{name:'二维码管理'}));
+  render(<AppShell api={{} as PlannerApi}/>);fireEvent.click(screen.getByRole('button',{name:'产品档案'}));
   const input=screen.getByLabelText('保留二维码状态');fireEvent.change(input,{target:{value:'保留展开和筛选'}});
   fireEvent.click(screen.getByRole('button',{name:'图号规划 / 更新包材'}));expect(input).not.toBeVisible();expect(input).toHaveAttribute('data-active','false');
-  fireEvent.click(screen.getByRole('button',{name:'二维码管理'}));expect(screen.getByLabelText('保留二维码状态')).toBe(input);expect(input).toHaveValue('保留展开和筛选');expect(input).toHaveAttribute('data-active','true');
+  fireEvent.click(screen.getByRole('button',{name:'产品档案'}));expect(screen.getByLabelText('保留二维码状态')).toBe(input);expect(input).toHaveValue('保留展开和筛选');expect(input).toHaveAttribute('data-active','true');
  }finally{vi.unstubAllGlobals();}
 });
 

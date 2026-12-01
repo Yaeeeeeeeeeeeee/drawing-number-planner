@@ -194,7 +194,7 @@ test('new reservations display as pending across app reopen and change only on e
       const schemaVersion = db.prepare('select max(version) from schema_migrations').pluck().get();
       expect(integrity).toBe('ok');
       expect(foreignKeys).toEqual([]);
-      expect(schemaVersion).toBe(26);
+      expect(schemaVersion).toBe(27);
       writeFileSync(join(output, 'drawing-status-evidence.json'), JSON.stringify({
         schemaVersion, integrity, foreignKeys, reserved, active, stopped, rejectedDuplicate: duplicate.data.error,
         before, after: identityRows(), protectedTables: Object.keys(initialProtected), protectedRowsUnchanged: true,

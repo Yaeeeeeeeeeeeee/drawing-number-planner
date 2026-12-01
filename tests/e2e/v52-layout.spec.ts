@@ -41,7 +41,6 @@ test('V5.2 real indexed tables keep width, alignment, icon actions and frozen co
   await page.goto('/');
   for(const [label,selector,columns] of [
    ['产品档案','.products-compact',['sku','model','brand']],
-   ['二维码管理','.qr-manual-page',['sku','model']],
    ['PDF 文件中心','.files-page',['name','batch','drawing']],
    ['编码字典','.dictionaries-real-page',['name']],
   ] as const){

@@ -202,6 +202,12 @@ function buildConditions(filters: DrawingSearchFilters): { sql: string; values: 
     conditions.push(`(record.product_id is null or not exists(select 1 from business_usage usage
       where ${exactUsageIdentity} and usage.batch_id is not null))`);
   }
+  if (filters.batchStatus) {
+    const batchUsage = `select 1 from business_usage usage where ${exactUsageIdentity} and usage.batch_id is not null`;
+    const currentUsage = `exists(${batchUsage} and usage.is_current = 1)`;
+    conditions.push(filters.batchStatus === 'current' ? currentUsage
+      : `exists(${batchUsage}) and not ${currentUsage}`);
+  }
   if (filters.status === 'inactive') conditions.push("record.status in ('voided', 'inactive')");
   else if (filters.status !== undefined) { conditions.push('record.status = ?'); values.push(filters.status); }
   if (filters.sourcePresence && filters.sourcePresence !== 'all') {
@@ -231,7 +237,7 @@ export class DrawingRepository {
 
   search(filters: DrawingSearchFilters, page: number, pageSize: number): { items: DrawingRecord[]; total: number } {
     const condition = buildConditions(filters);
-    const cte = unifiedCte(filters.productId !== undefined || filters.usageBatchId !== undefined
+    const cte = unifiedCte(filters.batchStatus !== undefined || filters.productId !== undefined || filters.usageBatchId !== undefined
       || filters.associationState !== undefined || filters.navigationProductCategory !== undefined);
     const total = (this.db.prepare(`${cte} select count(*) as total from drawing_records record${condition.sql}`)
       .get(...condition.values) as { total: number }).total;
@@ -249,7 +255,7 @@ export class DrawingRepository {
     return this.db.transaction(() => {
       const count = (scope: DrawingSearchFilters = {}) => {
         const condition = buildConditions({ ...base, ...scope });
-        const scoped = scope.productId !== undefined || scope.usageBatchId !== undefined
+        const scoped = base.batchStatus !== undefined || scope.productId !== undefined || scope.usageBatchId !== undefined
           || scope.associationState !== undefined || scope.navigationProductCategory !== undefined;
         return (this.db.prepare(`${unifiedCte(scoped)} select count(distinct record.id) as total
           from drawing_records record${condition.sql}`).get(...condition.values) as { total: number }).total;

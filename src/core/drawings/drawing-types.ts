@@ -131,6 +131,7 @@ export interface DrawingSearchFilters {
   materialBatchId?: number;
   productId?: number;
   usageBatchId?: number;
+  batchStatus?: 'current' | 'historical';
   associationState?: 'pending' | 'unassociated';
   status?: DrawingStatus;
   sourcePresence?: FilePresenceFilter;

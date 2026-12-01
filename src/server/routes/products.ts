@@ -65,6 +65,21 @@ export function registerProductRoutes(app: FastifyInstance, service: ProductServ
     return service.list(query.data);
   });
 
+  const categoryOrder = z.array(z.string());
+  const productOrder = z.array(z.number().int().positive());
+  const orderRequest = z.discriminatedUnion('kind', [
+    z.object({kind:z.literal('category'), expected:categoryOrder, order:categoryOrder}).strict(),
+    z.object({kind:z.literal('product'), category:z.string(), expected:productOrder, order:productOrder}).strict(),
+  ]);
+  app.put('/api/products/catalog-order', async (request, reply) => {
+    const parsed = orderRequest.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({error:{code:'INVALID_ORDER', message:'产品排序参数无效'}});
+    if (!service.saveOrder(parsed.data)) {
+      return reply.code(409).send({error:{code:'ORDER_CHANGED', message:'产品清单或顺序已变化，请刷新后重试'}});
+    }
+    return {ok:true};
+  });
+
   app.get('/api/products/historical-candidates', async () => service.listHistoricalCandidates());
 
   app.post('/api/products/historical-candidates/confirm', async (request, reply) => {

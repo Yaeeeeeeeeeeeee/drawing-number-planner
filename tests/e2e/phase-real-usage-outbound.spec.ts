@@ -281,7 +281,7 @@ test('real-usage acceptance covers lifecycle, QR, historical BOM, outbound packa
   await catalog.getByRole('button', { name: '批次 20260917', exact: true }).click();
   await expect(page.getByText(`${manualDrawings[1].fullCode}-验收说明书更新（转曲）`, { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: /二维码管理/ }).click();
+  await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'产品档案',exact:true}).click();
   await page.getByRole('button', { name: '展开 MODEL17 的二维码用途' }).click();
   await expect(page.getByRole('button', { name: '查看 验收二维码', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /BOM 管理/ }).click();

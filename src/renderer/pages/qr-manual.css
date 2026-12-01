@@ -65,7 +65,49 @@
 .qr-manual-page .qr-url-tail { color: var(--ws-muted, #666); font-size: 12px; align-self: center; }
 
 .qr-manual-page .qr-status-icon { display: inline-flex; justify-content: center; align-items: center; min-width: 26px; min-height: 26px; padding: 3px; color: var(--ws-muted, #57636d); }
-.qr-manual-page .qr-status-icon[data-active="true"] { color: #25704c; }
+.qr-manual-page .qr-status-icon[data-qr-state="active"] { color: #25704c; }
 .qr-manual-page .qr-status-icon:focus-visible { outline-offset: 2px; }
 .qr-manual-page .qr-pdf-drop { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 14px 0 10px; padding: 14px; border: 1px dashed var(--ws-line, #aeb7bf); border-radius: 6px; background: var(--ws-bg, #f5f7f8); }
 .qr-manual-page .qr-pdf-drop p { flex-basis: 100%; margin: 0; }
+
+.qr-manual-page .qr-status-icon[data-qr-state="unconfigured"] { color: #a65114; }
+.qr-manual-page .qr-status-icon[data-qr-state="inapplicable"] { color: #a33a30; }
+
+.qr-manual-modal-root {
+  place-items: stretch end;
+  padding: 0;
+}
+.qr-manual-page .qr-manual-dialog {
+  box-sizing: border-box;
+  inline-size: min(680px, 100vw);
+  max-block-size: 100dvh;
+  border-radius: 0;
+  border-block: 0;
+  border-inline-end: 0;
+}
+
+.qr-detail-drawer-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.qr-detail-drawer-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.qr-detail-drawer .qr-detail-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.products-with-qr .filter-bar {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1.7fr) repeat(5, minmax(5rem, 1fr)) repeat(2, 4rem);
+  align-items: end;
+  gap: 8px;
+}
+.products-with-qr .filter-bar > label { min-width: 0; }
+.products-with-qr .filter-bar > label > :is(input, select) { width: 100%; }
+.products-with-qr .qr-binding-cell { align-items: center; }
+.products-with-qr .qr-purpose-actions { justify-content: center; }
+@container (width < 53rem) {
+  .products-with-qr .filter-bar { grid-template-columns: repeat(4,minmax(0, 1fr)); }
+}
+@container (width < 31rem) {
+  .products-with-qr .filter-bar { grid-template-columns: repeat(2,minmax(0, 1fr)); }
+}

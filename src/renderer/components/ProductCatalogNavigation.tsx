@@ -1,3 +1,5 @@
+import type {ProductOrderMove} from '../../core/products/product-order';
+import {CatalogDragHandle} from './CatalogDragHandle';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { MaterialBatchView, ProductView, DrawingNavigationBatchView, AppearanceVersionView } from '../data/client';
@@ -20,13 +22,14 @@ export interface ProductCatalogNavigationProps {
   appearances?: AppearanceVersionView[]; onRenameBatch?(batch: MaterialBatchView): void; onDeleteBatch?(batch: MaterialBatchView): void;
   products: ProductView[]; batches: MaterialBatchView[]; counts: CatalogNavigationCounts | null;
   usageBatches?: DrawingNavigationBatchView[]; scope: CatalogNavigationScope; onSelect(scope: CatalogNavigationScope): void;
+  onReorder?(move: ProductOrderMove): Promise<void>;
   mode: 'files' | 'drawings'; filters?: ReactNode; collapseControl?: ReactNode;
 }
 function NavigationIcon({kind, mode}:{kind:CatalogNavigationScope['kind']; mode: ProductCatalogNavigationProps['mode']}) {
   const Icon = kind === 'category' ? Folder : kind === 'product' ? Package : kind === 'unassociated' ? (mode === 'files' ? Link2 : Link2Off) : kind === 'recycle' ? Trash2 : FileText;
   return <Icon className="pdf-nav-icon" size={18} strokeWidth={1.8} aria-hidden="true"/>;
 }
-export function ProductCatalogNavigation({ products, batches, counts, scope, onSelect, filters, usageBatches = [], mode, collapseControl, onRenameBatch, onDeleteBatch,mainCategories=[] }: ProductCatalogNavigationProps) {
+export function ProductCatalogNavigation({ products, batches, counts, scope, onSelect, filters, usageBatches = [], mode, collapseControl, onRenameBatch, onDeleteBatch,onReorder,mainCategories=[] }: ProductCatalogNavigationProps) {
   const [batchMenu,setBatchMenu] = useState<{batch:MaterialBatchView;x:number;y:number;trigger:HTMLElement}|null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -51,8 +54,21 @@ export function ProductCatalogNavigation({ products, batches, counts, scope, onS
   const [openProducts, setOpenProducts] = useState<number[]>([]);
   useEffect(() => { if (scope.productId) setOpenProducts(current => current.includes(scope.productId!) ? current : [...current, scope.productId!]); }, [scope.productId, scope.batchId]);
   const query = keyword.trim().toLocaleLowerCase();
+  const savingOrder = useRef(false);
+  const [orderBusy,setOrderBusy] = useState(false);
+  const moveValues = <T extends string | number>(values:T[], from:T, to:T, after:boolean) => {
+    const result = values.filter(value => value !== from);
+    result.splice(result.indexOf(to)+(after?1:0),0,from);
+    return result;
+  };
+  const saveOrder = async (move:ProductOrderMove) => {
+    if (savingOrder.current || !onReorder) return;
+    savingOrder.current = true;
+    setOrderBusy(true);
+    try { await onReorder(move); } finally { savingOrder.current = false; setOrderBusy(false); }
+  };
   const visible = products.filter(product => `${product.productCategory} ${product.sku ?? ''} ${product.model}`.toLocaleLowerCase().includes(query));
-  const categories = [...new Set(visible.map(product => product.productCategory || '未分类'))];
+  const categories = [...new Set(visible.map(product => product.productCategory))];
   const belongsToProduct=(batch:MaterialBatchView,productId:number)=>{
     // Filtering changes counts, never membership. PDF provides a separate unfiltered map.
     if(counts?.batchProducts)return counts.batchProducts.some(item=>item.materialBatchId===batch.id&&item.productId===productId);
@@ -80,13 +96,23 @@ export function ProductCatalogNavigation({ products, batches, counts, scope, onS
     <div className="pdf-nav-scroll">
       {select(mode === 'files' ? '全部文件' : '全部图号', scope.kind === 'all', { kind: 'all' }, counts?.total)}
       {categories.map(category => {
+        const categoryProducts = visible.filter(product => product.productCategory === category);
         const expanded = Boolean(query) || !closedCategories.includes(category);
         return <section className="pdf-nav-category" key={category}>
-          <div className="pdf-nav-branch"><button type="button" className="pdf-nav-expand" aria-label={`${expanded ? '收起' : '展开'}分类 ${category}`} aria-expanded={expanded} onClick={() => setClosedCategories(current => current.includes(category) ? current.filter(value => value !== category) : [...current, category])}>{expanded ? <ChevronDown size={18} strokeWidth={1.8}/> : <ChevronRight size={18} strokeWidth={1.8}/>}</button>{select(`分类 ${category}`, scope.kind === 'category' && scope.category === category, { kind: 'category', category }, counts?.categories.find(item => item.name === category)?.count, category)}</div>
-          {expanded && visible.filter(product => (product.productCategory || '未分类') === category).map(product => {
+          <div className="pdf-nav-branch" data-order-scope={onReorder ? "categories" : undefined} data-order-key={category}><button type="button" className="pdf-nav-expand" aria-label={`${expanded ? '收起' : '展开'}分类 ${category}`} aria-expanded={expanded} onClick={() => setClosedCategories(current => current.includes(category) ? current.filter(value => value !== category) : [...current, category])}>{expanded ? <ChevronDown size={18} strokeWidth={1.8}/> : <ChevronRight size={18} strokeWidth={1.8}/>}</button>{select(`分类 ${category}`, scope.kind === 'category' && scope.category === category, { kind: 'category', category }, counts?.categories.find(item => item.name === category)?.count, category || '未分类')}
+            {onReorder && !query && <CatalogDragHandle id={category} label={category} disabled={orderBusy}
+              move={(target,after)=>void saveOrder({kind:'category',expected:categories,order:moveValues(categories,category,target,after)})}/>}
+          </div>
+          {expanded && categoryProducts.map(product => {
             const title = mode === 'drawings' ? product.model : `${product.sku ?? '待补录'} · ${product.model}`;
             const opened = Boolean(query) || openProducts.includes(product.id);
-            return <div className="pdf-nav-product" data-product-id={product.id} key={product.id}><div className="pdf-nav-branch"><button type="button" className="pdf-nav-expand" aria-label={`${opened ? '收起' : '展开'}产品 ${title}`} aria-expanded={opened} onClick={() => setOpenProducts(current => current.includes(product.id) ? current.filter(id => id !== product.id) : [...current, product.id])}>{opened ? <ChevronDown size={18} strokeWidth={1.8}/> : <ChevronRight size={18} strokeWidth={1.8}/>}</button>{select(`产品 ${title}`, scope.kind === 'product' && scope.productId === product.id, { kind: 'product', productId: product.id }, counts?.products.find(item => item.productId === product.id)?.count, title)}</div>
+            return <div className="pdf-nav-product" data-product-id={product.id} key={product.id}><div className="pdf-nav-branch" data-order-scope={onReorder ? `models:${category}` : undefined} data-order-key={product.id}><button type="button" className="pdf-nav-expand" aria-label={`${opened ? '收起' : '展开'}产品 ${title}`} aria-expanded={opened} onClick={() => setOpenProducts(current => current.includes(product.id) ? current.filter(id => id !== product.id) : [...current, product.id])}>{opened ? <ChevronDown size={18} strokeWidth={1.8}/> : <ChevronRight size={18} strokeWidth={1.8}/>}</button>{select(`产品 ${title}`, scope.kind === 'product' && scope.productId === product.id, { kind: 'product', productId: product.id }, counts?.products.find(item => item.productId === product.id)?.count, title)}
+              {onReorder && !query && <CatalogDragHandle id={String(product.id)} label={title} disabled={orderBusy}
+                move={(target,after)=>{
+                  const ids = categoryProducts.map(item=>item.id);
+                  void saveOrder({kind:'product',category,expected:ids,order:moveValues(ids,product.id,Number(target),after)});
+                }}/>}
+            </div>
               {opened&&mode==='files'&&<div className="pdf-nav-batch">{select('未转曲源文件',scope.kind==='source'&&scope.productId===product.id,{kind:'source',productId:product.id},counts?.sources?.find(item=>item.productId===product.id)?.count ?? 0,'未转曲源文件')}</div>}
               {opened&&(mode==='drawings'?mainCategories.filter(item=>item.productId===product.id&&item.count>0).map(item=><div className="pdf-nav-batch" key={item.mainCategoryId}>{select(`主类别 ${item.name}`,scope.kind==='main-category'&&scope.productId===product.id&&scope.mainCategoryId===item.mainCategoryId,{kind:'main-category',productId:product.id,mainCategoryId:item.mainCategoryId},counts?.mainCategories?.find(value=>value.productId===product.id&&value.mainCategoryId===item.mainCategoryId)?.count,item.name)}</div>):batches.filter(batch=>belongsToProduct(batch,product.id)).map(batch=>renderBatch(batch,product.id)))}</div>;
           })}

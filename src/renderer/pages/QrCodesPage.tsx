@@ -1,10 +1,11 @@
+import {SuccessFeedback,useSuccessFeedback} from '../components/SuccessFeedback';
 import { QrPixelComparison } from '../components/QrPixelComparison';
 import { LayoutTable } from '../components/LayoutTable';
 import './v4-page-tables.css';
 import './qr-manual.css';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight, CircleCheck, CircleMinus, Copy, Link2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { Ban, ChevronDown, ChevronRight, CircleCheck, CircleMinus, CirclePause, Copy, Link2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import type { PlannerApi, ProductQrCodeView, ProductView, QrFileView, QrPurposeView } from '../data/client';
 import type { ProductQrTarget } from './products/product-qr-navigation';
 import type { QrManualApi, QrManualHistory } from '../data/qr-manual-client';
@@ -46,10 +47,20 @@ type ManualFile=QrFileView&{externalFileId?:string};
 type Code=ProductQrCodeView&{hasFileHistory?:boolean;canonicalProductId?:number;appearanceVersionId?:number|null;appearanceName?:string|null};
 interface Group {id:number;sku:string|null;model:string;productCategory:string;codes:Code[]}
 interface ManualDialog {product:Pick<ProductView,'id'|'sku'|'model'|'productCategory'>;purpose:QrPurposeView;code?:Code}
-export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productTarget,onReturnProducts,versionTarget,active=true}:{active?:boolean;api:PlannerApi;initialQrCodeId?:number|null;onOpened?:()=>void;productTarget?:ProductQrTarget|null;onReturnProducts?:()=>void;versionTarget?:{productId:number;appearanceVersionId:number}|null}) {
+export interface ProductQrWorkspace {
+  codes: ProductQrCodeView[];
+  purposes: QrPurposeView[];
+  purposeCell(product: ProductView, key: string, expand: () => void): ReactNode;
+  details(product: ProductView): ReactNode;
+  canAdd(product: ProductView): boolean;
+  add(product: ProductView): void;
+}
+
+export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productTarget,onReturnProducts,versionTarget,active=true,renderProducts}:{active?:boolean;api:PlannerApi;initialQrCodeId?:number|null;onOpened?:()=>void;productTarget?:ProductQrTarget|null;onReturnProducts?:()=>void;versionTarget?:{productId:number;appearanceVersionId:number}|null;renderProducts?:(workspace:ProductQrWorkspace)=>ReactNode}) {
   const mock=isQrMockEnabled(); const api=useMemo(()=>mock?createQrMockApi():originalApi,[mock,originalApi]) as PlannerApi&QrManualApi;
   const [items,setItems]=useState<Code[]>([]),[products,setProducts]=useState<ProductView[]>([]),[purposes,setPurposes]=useState<QrPurposeView[]>([]);
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const {feedback,setMessage} = useSuccessFeedback();
   const [expanded,setExpanded]=useState<Set<number>>(new Set()),[selected,setSelected]=useState<Code|null>(null),[dialog,setDialog]=useState<ManualDialog|null>(null);
   const [history,setHistory]=useState<QrManualHistory|null>(null);
   const [search,setSearch]=useState(''),[category,setCategory]=useState(''),[status,setStatus]=useState<'all'|'active'|'inactive'>('all'),[purposeFilter,setPurposeFilter]=useState('');
@@ -113,7 +124,7 @@ export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productT
     catch(reason){setError(reason instanceof Error?reason.message:'文件操作失败');}
   }
   function start(group:Group,purpose:QrPurposeView,code?:Code){setDialog({product:{id:code?.productId??group.id,sku:group.sku,model:group.model,productCategory:group.productCategory},purpose,code});setError('');}
-  function purposeState(group: Group, key: string) {
+  function purposeState(group: Group, key: string, expand = () => setExpanded(current => new Set(current).add(group.id))) {
     const codes = group.codes.filter(code => code.key === key);
     const purpose = purposes.find(item => item.key === key);
     const name = labels[key];
@@ -124,23 +135,24 @@ export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productT
     if (!codes.length && (!applicable || filterExcludesMissing)) {
       const state = filterExcludesMissing ? '筛选范围外' : referencesReady.purposes ? '不适用' : '用途资料不可用';
       const label = `${name}：${state}`;
-      return <span role="img" aria-label={label} title={label} className="qr-status-icon">
-        {state}
+      return <span role="img" aria-label={label} title={label} className="qr-status-icon"
+        tabIndex={0} data-qr-state={state === '不适用' ? 'inapplicable' : undefined}>
+        {state === '不适用' ? <><Ban size={17} aria-hidden="true"/><span className="sr-only">{state}</span></> : state}
       </span>;
     }
     if (purpose && applicable && (unconfigured || (code && !code.files.length && code.targetUrl))) {
       const state = unconfigured ? '未配置' : '未关联文件';
       const label = `${name}：${state}，关联文件`;
-      return <button className="text-button qr-status-icon" type="button" aria-label={label} title={label} onClick={() => start(group, purpose, code)}>
-        {state}
+      return <button className="text-button qr-status-icon" type="button" data-qr-state="unconfigured" aria-label={label} title={label} onClick={() => start(group, purpose, code)}>
+        <CircleMinus size={17} aria-hidden="true"/><span className="sr-only">{state}</span>
       </button>;
     }
-    const states = [...new Set(codes.map(item => item.status === 'active' ? '启用中' : '已停用'))];
+    const states = [...new Set(codes.map(item => item.status === 'active' ? renderProducts ? '已启用' : '启用中' : '已停用'))];
     const active = codes.length > 0 && codes.every(item => item.status === 'active');
     const label = `${name}：${states.join('、')}`;
-    return <button className="text-button qr-status-icon" type="button" data-active={active} aria-label={label} title={label}
-      onClick={() => code ? void open(code.id) : setExpanded(current => new Set(current).add(group.id))}>
-      {active ? <CircleCheck size={17} aria-hidden="true" /> : <CircleMinus size={17} aria-hidden="true" />}
+    return <button className="text-button qr-status-icon" type="button" data-qr-state={active ? 'active' : 'inactive'} aria-label={label} title={label}
+      onClick={() => code ? void open(code.id) : expand()}>
+      {active ? <CircleCheck size={17} aria-hidden="true" /> : <CirclePause size={17} aria-hidden="true" />}
     </button>;
   }
   function purposeRows(group: Group) {
@@ -168,26 +180,52 @@ export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productT
               disabled={!file.isPresent} onClick={() => void fileAction(file, 'open')}>
               {qrManualDisplayName(file.fileName)}{!file.isPresent && <span className="qr-file-missing"> · 文件缺失</span>}
             </button>) : <span className="muted-text">{code?.targetUrl || code?.hasFileHistory ? '未关联文件' : '未配置'}</span>}
-            {purpose.status === 'active' && <button className="text-button qr-binding-action" type="button" onClick={() => start(group, purpose, code)}>{action}</button>}
+            {!renderProducts && purpose.status === 'active' && <button className="text-button qr-binding-action" type="button" onClick={() => start(group, purpose, code)}>{action}</button>}
           </div></td>
           <td><StoredUrl value={code?.targetUrl ?? null} /></td>
           <td>{code ? <span className="qr-business-state" data-status={code.status}>{code.status === 'active' ? '启用中' : '已停用'}</span> : '—'}</td>
+          {renderProducts && <td><div className="row-actions qr-purpose-actions">
+            {code && <button type="button" className="text-button" onClick={()=>void open(code.id)}>详情</button>}
+            {purpose.status === 'active' && <button type="button" className="text-button" onClick={()=>start(group,purpose,code)}>{action}</button>}
+          </div></td>}
         </tr>;
       });
     });
   }
   async function save(event:FormEvent){event.preventDefault();if(!selected||busy)return;setBusy(true);try{replace(await api.updateQrCode(selected.id,{name:name.trim(),targetUrl:url.trim()||null}));setMessage('二维码信息已保存。');}catch(reason){setError(String(reason));}finally{setBusy(false);}}
-  async function toggle(){if(!selected||busy)return;setBusy(true);try{replace(await(selected.status==='active'?api.deactivateQrCode(selected.id):api.activateQrCode(selected.id)));}catch(reason){setError(String(reason));}finally{setBusy(false);}}
-  async function unlink(){if(!selected||!history||!api.qrManualUnlink||busy)return;setBusy(true);try{replace(await api.qrManualUnlink(selected.id,history.revision));setMessage('已解除当前文件关联，历史记录保留。');}catch(reason){setError(String(reason));}finally{setBusy(false);}}
+  async function toggle(){if(!selected||busy)return;if(renderProducts&&selected.status==='active'&&!window.confirm(`确认停用二维码“${selected.name}”吗？`))return;setBusy(true);try{replace(await(selected.status==='active'?api.deactivateQrCode(selected.id):api.activateQrCode(selected.id)));}catch(reason){setError(String(reason));}finally{setBusy(false);}}
+  async function unlink(){if(!selected||!history||!api.qrManualUnlink||busy)return;if(renderProducts&&!window.confirm(`确认解除二维码“${selected.name}”的当前文件关联吗？`))return;setBusy(true);try{replace(await api.qrManualUnlink(selected.id,history.revision));setMessage('已解除当前文件关联，历史记录保留。');}catch(reason){setError(String(reason));}finally{setBusy(false);}}
   async function remove(){if(!selected||!window.confirm(`确认删除二维码“${selected.name}”吗？`))return;try{await api.deleteQrCode(selected.id);setItems(current=>current.filter(c=>c.id!==selected.id));setSelected(null);}catch(reason){setError(String(reason));}}
-  const header=<PageHeader title={selected?selected.name:'二维码管理'} description="维护产品二维码及关联文件。"><div className="header-actions">{productTarget&&<button className="secondary-button" onClick={onReturnProducts}>返回产品档案</button>}{selected&&<button className="secondary-button" onClick={()=>{detailRequestId.current++;setSelected(null);}}>返回列表</button>}</div></PageHeader>;
-  return <section className="page-surface qr-page qr-manual-page"><div className="page-sticky-controls">{header}{!selected&&<form className="filter-bar qr-filter" onSubmit={e=>{e.preventDefault();void load({search,category,purposeFilter,status});}}><label><span>SKU / 型号</span><input aria-label="SKU / 型号" value={search} onChange={e=>setSearch(e.target.value)}/></label><label><span>产品类别</span><select aria-label="产品类别" value={category} onChange={e=>setCategory(e.target.value)}><option value="">全部</option>{[...new Set(products.map(p=>p.productCategory))].map(c=><option key={c}>{c}</option>)}</select></label><label><span>用途</span><select aria-label="用途" value={purposeFilter} onChange={e=>setPurposeFilter(e.target.value)}><option value="">全部</option>{purposes.map(p=><option value={p.id} key={p.id}>{p.displayName}</option>)}</select></label><label><span>业务状态</span><select aria-label="业务状态" value={status} onChange={e=>setStatus(e.target.value as typeof status)}><option value="all">全部</option><option value="active">启用中</option><option value="inactive">已停用</option></select></label><button className="primary-button" disabled={busy}>筛选</button><button className="text-button" type="button" onClick={resetFilters}>重置</button></form>}</div>{mock&&<p className="info-banner">开发预览 Mock · 仅内存数据；不连接真实数据库或文件系统。</p>}{referencesLoading&&<p role="status">加载二维码辅助资料…</p>}{referencesError&&<p role="alert" className="error-banner">{referencesError}<button type="button" onClick={()=>void refreshReferences()}>重试辅助资料</button></p>}{busy&&!listLoaded&&<p role="status">加载二维码…</p>}{error&&<p role="alert" className="error-banner">{error}{listFailed&&<button type="button" onClick={()=>void load()}>重试二维码</button>}</p>}{message&&<p role="status" className="success-banner">{message}</p>}
-    {selected?<><div className="qr-detail-meta"><div><span>型号</span><strong>{selected.model}</strong></div><div><span>用途</span><strong>{selected.displayName}</strong></div><div><span>业务状态</span><strong>{selected.status==='active'?'启用中':'已停用'}</strong></div><div><span>网址</span><StoredUrl value={selected.targetUrl}/></div></div>
-      <form className="editor-strip" onSubmit={save}><div className="form-grid"><label>二维码名称<input aria-label="二维码名称" value={name} onChange={e=>setName(e.target.value)} required/></label><label>目标网址<input aria-label="二维码网址" value={url} onChange={e=>setUrl(e.target.value)}/></label></div><button disabled={busy} className="primary-button">保存二维码信息</button></form>
-      <section className="qr-file-section"><h2>已关联文件</h2>{selected.files.length?selected.files.map(file=><div className="qr-manual-file-detail" key={(file as ManualFile).externalFileId??file.id}><strong title={`${file.fileName}\n${file.relativePath}`}>{file.fileName}</strong><span>{file.relativePath}</span><span className={file.isPresent?'qr-good':'qr-danger'}>{file.isPresent?'文件可用':'文件已缺失'}</span><button className="text-button" disabled={!file.isPresent} onClick={()=>void fileAction(file,'open')}>查看文件</button><button className="text-button" disabled={!file.isPresent} onClick={()=>void fileAction(file,'show')}>打开所在位置</button></div>):<p>尚未关联二维码文件。</p>}
-      <button className="secondary-button" onClick={()=>start({id:selected.productId,model:selected.model,sku:selected.sku,productCategory:selected.productCategory,codes:[selected]},purposes.find(p=>p.id===selected.purposeId)??{id:selected.purposeId,key:selected.key,englishName:selected.englishName,displayName:selected.displayName,status:selected.purposeStatus,defaultForAll:false,productCategories:[]},selected)}>{selected.files.length?'更换文件':'关联文件'}</button>{selected.files.length>0&&history&&<button className="text-button danger-text" disabled={busy} onClick={()=>void unlink()}>解除关联</button>}</section>
-      {history&&(history.items.length>0||Boolean(history.legacyItems?.length))&&<details className="qr-file-section"><summary>文件关联历史</summary>{history.items.map(h=><p key={h.id} title={h.absolute_path}>{h.file_name} · {h.linked_at} · {h.unlinked_at?'已解除':'当前关联'}{h.exception_reason&&` · 例外理由：${h.exception_reason}`}</p>)}{history.legacyItems?.map(file=><p key={`legacy-${file.id}`} title={file.relativePath}>历史索引文件：{file.fileName}<span>{file.relativePath}</span><button className="text-button" disabled={!file.isPresent} onClick={()=>void fileAction({...file,isPresent:Boolean(file.isPresent),matchStatus:'matched',detectedIdentifier:null},'open')}>查看历史文件</button></p>)}</details>}
-      <section className="qr-maintenance"><button disabled={busy} className="primary-button" onClick={()=>void toggle()}>{selected.status==='active'?'停用二维码':'启用二维码'}</button><button className="text-button danger-text" onClick={()=>void remove()}>删除二维码</button></section></>:<>
+  const detailPanel = useRef<HTMLElement>(null);
+  const closeDetail = () => { detailRequestId.current++; setSelected(null); setError(''); };
+  useModalFocus({panel:detailPanel,open:active&&Boolean(selected)&&!dialog,onClose:closeDetail});
+  const purposeTable = (group:Group) => <div className="qr-subtable qr-manual-subtable">
+        <LayoutTable tableId="qr.purposes" columns={[
+          {key:'purpose',label:'用途',width:160,minWidth:120,align:'center'},
+          {key:'fileName',label:'关联文件',width:320,minWidth:180,align:renderProducts?'center':'left'},
+          {key:'url',label:'网址',width:105,minWidth:88,align:'center'},
+          {key:'status',label:renderProducts?'二维码状态':'业务状态',width:130,minWidth:112,align:'center'},
+          ...(renderProducts?[{key:'actions',label:'操作',width:150,minWidth:125,align:'center' as const}]:[]),
+        ]}>
+          <thead><tr>{(renderProducts?['用途','关联文件','网址','二维码状态','操作']:['用途','关联文件','网址','业务状态']).map(label => <th key={label}>{label}</th>)}</tr></thead>
+          <tbody>{purposeRows(group)}</tbody>
+        </LayoutTable>
+      </div>;
+  const productGroup = (product:ProductView):Group => ({
+    ...product, codes:items.filter(code=>(code.canonicalProductId ?? code.productId)===product.id),
+  });
+  const applicablePurpose = (product:ProductView) =>
+    purposes.find(p=>p.status==='active'&&isQrPurposeApplicable(p,product.productCategory));
+  const qrWorkspace:ProductQrWorkspace = {
+    codes:items,purposes,
+    purposeCell:(product,key,expand)=>purposeState(productGroup(product),key,expand),
+    details:product=>purposeTable(productGroup(product)),
+    canAdd:product=>Boolean(applicablePurpose(product)),
+    add:product=>{const purpose=applicablePurpose(product);if(purpose)start(productGroup(product),purpose);},
+  };
+  const header=<PageHeader title="二维码管理" description="维护产品二维码及关联文件。"><div className="header-actions">{productTarget&&<button className="secondary-button" onClick={onReturnProducts}>返回产品档案</button>}</div></PageHeader>;
+  return <>{renderProducts ? renderProducts(qrWorkspace) : <section className="page-surface qr-page qr-manual-page"><div className="page-sticky-controls">{header}{<form className="filter-bar qr-filter" onSubmit={e=>{e.preventDefault();void load({search,category,purposeFilter,status});}}><label><span>SKU / 型号</span><input aria-label="SKU / 型号" value={search} onChange={e=>setSearch(e.target.value)}/></label><label><span>产品类别</span><select aria-label="产品类别" value={category} onChange={e=>setCategory(e.target.value)}><option value="">全部</option>{[...new Set(products.map(p=>p.productCategory))].map(c=><option key={c}>{c}</option>)}</select></label><label><span>用途</span><select aria-label="用途" value={purposeFilter} onChange={e=>setPurposeFilter(e.target.value)}><option value="">全部</option>{purposes.map(p=><option value={p.id} key={p.id}>{p.displayName}</option>)}</select></label><label><span>业务状态</span><select aria-label="业务状态" value={status} onChange={e=>setStatus(e.target.value as typeof status)}><option value="all">全部</option><option value="active">启用中</option><option value="inactive">已停用</option></select></label><button className="primary-button" disabled={busy}>筛选</button><button className="text-button" type="button" onClick={resetFilters}>重置</button></form>}</div>{mock&&<p className="info-banner">开发预览 Mock · 仅内存数据；不连接真实数据库或文件系统。</p>}{referencesLoading&&<p role="status">加载二维码辅助资料…</p>}{referencesError&&<p role="alert" className="error-banner">{referencesError}<button type="button" onClick={()=>void refreshReferences()}>重试辅助资料</button></p>}{busy&&!listLoaded&&<p role="status">加载二维码…</p>}{!selected&&error&&<p role="alert" className="error-banner">{error}{listFailed&&<button type="button" onClick={()=>void load()}>重试二维码</button>}</p>}{!selected && <SuccessFeedback feedback={feedback} dismiss={()=>setMessage('')}/>}
+
 
       <div aria-busy={busy} className="qr-main-table"><DataTable tableId="qr.products" fillViewport virtualize virtualKey={JSON.stringify(applied.current)} items={groups} columns={[
         {key:'sku',label:'SKU', width:210, minWidth:130, align:'center',render:g=><button className="text-button qr-expand" aria-label={`${expanded.has(g.id)?'收起':'展开'} ${g.model} 的二维码用途`} aria-expanded={expanded.has(g.id)} onClick={()=>setExpanded(current=>{const next=new Set(current);next.has(g.id)?next.delete(g.id):next.add(g.id);return next;})}>{expanded.has(g.id)?<ChevronDown size={18} strokeWidth={1.8} aria-hidden="true"/>:<ChevronRight size={18} strokeWidth={1.8} aria-hidden="true"/>}<span title={g.sku??'待补录'}>{g.sku??'待补录'}</span></button>},
@@ -195,22 +233,30 @@ export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productT
         {key:'category',label:'产品类别', width:150, minWidth:130, align:'center',render:g=>g.productCategory},
         ...(['user_manual','warranty','recipe'] as const).map(key=>({key,label:labels[key],width:102,minWidth:80,align:'center' as const,render:(group:Group)=>purposeState(group,key)})),
         {key:'actions',label:'操作', width:200, minWidth:180, align:'center', locked:'end',render:g=><div className="row-actions"><button className="text-button" onClick={()=>setExpanded(current=>new Set(current).add(g.id))}>查看用途</button><button className="text-button" disabled={!referencesReady.purposes||!purposes.some(p=>p.status==='active'&&isQrPurposeApplicable(p,g.productCategory))} onClick={()=>{const purpose=purposes.find(p=>p.status==='active'&&isQrPurposeApplicable(p,g.productCategory));if(purpose)start(g,purpose);}}>新增用途</button></div>}
-      ]} renderExpandedRow={group => expanded.has(group.id) ? <div className="qr-subtable qr-manual-subtable">
-        <LayoutTable tableId="qr.purposes" columns={[
-          {key:'purpose',label:'用途',width:160,minWidth:120,align:'center'},
-          {key:'fileName',label:'关联文件',width:320,minWidth:180,align:'left'},
-          {key:'url',label:'网址',width:105,minWidth:88,align:'center'},
-          {key:'status',label:'业务状态',width:130,minWidth:112,align:'center'},
-        ]}>
-          <thead><tr>{['用途','关联文件','网址','业务状态'].map(label => <th key={label}>{label}</th>)}</tr></thead>
-          <tbody>{purposeRows(group)}</tbody>
-        </LayoutTable>
-      </div> : null} /></div>
+      ]} renderExpandedRow={group => expanded.has(group.id) ? purposeTable(group) : null} /></div>
       {!busy && listLoaded && !listFailed && !referencesLoading && !referencesError && referencesReady.products && referencesReady.purposes && !groups.length &&
         <p className="muted-text">{loadedFilters.search || loadedFilters.category || loadedFilters.purposeFilter || loadedFilters.status !== 'all' ? '没有符合筛选条件的二维码。' : '暂无二维码或产品记录。'}</p>}
-    </>}
-      {dialog&&<ManualPdfDialog value={dialog} api={api} purposes={purposes} mock={mock} onCancel={()=>setDialog(null)} onSaved={code=>{replace(code);setDialog(null);setMessage('文件已关联，业务状态保持不变。');}}/>}
-    </section>;
+    </section>}
+    {renderProducts && !selected && error && <p className="error-banner" role="alert">{error}</p>}
+    {renderProducts && !selected && <SuccessFeedback feedback={feedback} dismiss={()=>setMessage('')}/>}
+      {active && selected && !dialog && createPortal(
+        <div className="modal-backdrop qr-page qr-manual-page qr-manual-modal-root">
+          <section className="editor-strip qr-manual-dialog qr-detail-drawer" ref={detailPanel} tabIndex={-1}
+            role="dialog" aria-modal="true" aria-labelledby="qr-detail-title">
+            <header className="qr-detail-drawer-heading"><h2 id="qr-detail-title">{selected.name}</h2>
+              <button type="button" className="secondary-button" onClick={closeDetail}>返回列表</button></header>
+            {error && <p className="error-banner" role="alert">{error}</p>}
+            <SuccessFeedback feedback={feedback} dismiss={()=>setMessage('')}/>
+      <div className="qr-detail-meta"><div><span>型号</span><strong>{selected.model}</strong></div><div><span>用途</span><strong>{selected.displayName}</strong></div><div><span>二维码状态</span><strong>{selected.status==='active'?'启用中':'已停用'}</strong></div><div><span>网址</span><StoredUrl value={selected.targetUrl}/></div></div>
+      <form className="editor-strip" onSubmit={save}><div className="form-grid"><label>二维码名称<input aria-label="二维码名称" value={name} onChange={e=>setName(e.target.value)} required/></label><label>目标网址<input aria-label="二维码网址" value={url} onChange={e=>setUrl(e.target.value)}/></label></div><button disabled={busy} className="primary-button">保存二维码信息</button></form>
+      <section className="qr-file-section"><h2>已关联文件</h2>{selected.files.length?selected.files.map(file=><div className="qr-manual-file-detail" key={(file as ManualFile).externalFileId??file.id}><strong title={`${file.fileName}\n${file.relativePath}`}>{file.fileName}</strong><span>{file.relativePath}</span><span className={file.isPresent?'qr-good':'qr-danger'}>{file.isPresent?'文件可用':'文件已缺失'}</span><button className="text-button" disabled={!file.isPresent} onClick={()=>void fileAction(file,'open')}>查看文件</button><button className="text-button" disabled={!file.isPresent} onClick={()=>void fileAction(file,'show')}>打开所在位置</button></div>):<p>尚未关联二维码文件。</p>}
+      <button className="secondary-button" onClick={()=>start({id:selected.productId,model:selected.model,sku:selected.sku,productCategory:selected.productCategory,codes:[selected]},purposes.find(p=>p.id===selected.purposeId)??{id:selected.purposeId,key:selected.key,englishName:selected.englishName,displayName:selected.displayName,status:selected.purposeStatus,defaultForAll:false,productCategories:[]},selected)}>{selected.files.length?'更换文件':'关联文件'}</button>{selected.files.length>0&&history&&<button className="text-button danger-text" disabled={busy} onClick={()=>void unlink()}>解除关联</button>}</section>
+      {history&&(history.items.length>0||Boolean(history.legacyItems?.length))&&<details className="qr-file-section"><summary>文件关联历史</summary>{history.items.map(h=><p key={h.id} title={h.absolute_path}>{h.file_name} · {h.linked_at} · {h.unlinked_at?'已解除':'当前关联'}{h.exception_reason&&` · 例外理由：${h.exception_reason}`}</p>)}{history.legacyItems?.map(file=><p key={`legacy-${file.id}`} title={file.relativePath}>历史索引文件：{file.fileName}<span>{file.relativePath}</span><button className="text-button" disabled={!file.isPresent} onClick={()=>void fileAction({...file,isPresent:Boolean(file.isPresent),matchStatus:'matched',detectedIdentifier:null},'open')}>查看历史文件</button></p>)}</details>}
+      <section className="qr-maintenance"><button disabled={busy} className="primary-button" onClick={()=>void toggle()}>{selected.status==='active'?'停用二维码':'启用二维码'}</button><button className="text-button danger-text" onClick={()=>void remove()}>删除二维码</button></section>
+          </section>
+        </div>, document.body)}
+      {active&&dialog&&<ManualPdfDialog value={dialog} api={api} purposes={purposes} mock={mock} onCancel={()=>setDialog(null)} onSaved={code=>{replace(code);setDialog(null);setMessage('文件已关联，业务状态保持不变。');}}/>}
+    </>;
 }
 function ManualPdfDialog({value,api,purposes,mock,onCancel,onSaved}:{value:ManualDialog;api:PlannerApi&QrManualApi;purposes:QrPurposeView[];mock:boolean;onCancel:()=>void;onSaved:(code:Code)=>void}) {
   const [purposeId,setPurposeId]=useState(value.purpose.id);

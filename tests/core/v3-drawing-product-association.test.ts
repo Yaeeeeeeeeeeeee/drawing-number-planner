@@ -1,9 +1,10 @@
-import {mkdtempSync,readdirSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach,beforeEach,expect,it} from 'vitest';
 import {openDatabase,type PlannerDatabase} from '../../src/db/database';
 import {migrateDatabase} from '../../src/db/migrations';
+import {backupProductionDatabase} from '../../src/main/database-validation';
 import {DrawingAssociationService} from '../../src/core/drawings/drawing-association-service';
 import {ProductService} from '../../src/core/products/product-service';
 import {DictionaryService} from '../../src/core/dictionaries/dictionary-service';
@@ -43,25 +44,28 @@ it('reserves product-only drawings atomically and never creates an appearance ve
  expect(db.prepare('select * from product_appearance_versions').all()).toEqual([]);
 });
 
-it('backs up disk repair before writing confirmed bindings and audit',()=>{
+it('repairs associations without an automatic backup and preserves a manually saved copy',()=>{
  const directory=mkdtempSync(join(tmpdir(),'v3-association-'));
  db.close();db=openDatabase(join(directory,'planner.db'));migrateDatabase(db,{databaseExists:false,createBackup:()=>undefined});
  try{
   const {product}=fixture();const id=historical();const service=new DrawingAssociationService(db);const preview=service.preview();
+  const backupPath=backupProductionDatabase(directory,join(directory,'manual'));
   const result=service.confirm({targets:preview.records[0].targets,fingerprint:preview.fingerprint,reason:'人工核验',confirmed:true});
-  expect(result.backupPath).toBeTruthy();const backup=openDatabase(result.backupPath!);
+  expect(result.backupPath).toBeUndefined();expect(existsSync(join(directory,'backups'))).toBe(false);
+  const backup=openDatabase(backupPath);
   try{expect(backup.prepare('select * from drawing_appearance_bindings').all()).toEqual([]);expect(backup.prepare('select * from drawing_association_audit').all()).toEqual([]);expect(backup.prepare('select id from historical_drawing_numbers').all()).toEqual([{id}]);expect(backup.pragma('integrity_check',{simple:true})).toBe('ok');}finally{backup.close();}
   expect(db.prepare('select product_id from drawing_appearance_bindings').get()).toEqual({product_id:product.id});
  }finally{db.close();db=openDatabase(':memory:');rmSync(directory,{recursive:true,force:true});}
 });
 
-it('backs up explicit historical candidate repair before its outer transaction',()=>{
+it('confirms a historical candidate without creating an automatic backup',()=>{
  const directory=mkdtempSync(join(tmpdir(),'v3-candidate-'));db.close();db=openDatabase(join(directory,'planner.db'));migrateDatabase(db,{databaseExists:false,createBackup:()=>undefined});
  try{
   const {product,appearance}=fixture();const original=db.prepare('select brand_id,product_size_id from products where id=?').get(product.id) as {brand_id:number;product_size_id:number};const id=historical();
   db.prepare("update historical_drawing_numbers set detected_sku='HISTORY',detected_model='H100',detected_product_category='Test' where id=?").run(id);
+  const backupPath=backupProductionDatabase(directory,join(directory,'manual'));
   const result=new ProductService(db).confirmHistoricalCandidate({sku:'HISTORY',model:'H100',productCategory:'Test',brandId:original.brand_id,productSizeId:original.product_size_id,defaultAppearanceId:appearance.id});
-  const backups=readdirSync(join(directory,'backups'));expect(backups).toHaveLength(1);const backup=openDatabase(join(directory,'backups',backups[0]));
+  expect(existsSync(join(directory,'backups'))).toBe(false);const backup=openDatabase(backupPath);
   try{expect(backup.prepare('select product_id from historical_drawing_numbers where id=?').get(id)).toEqual({product_id:null});expect(backup.prepare('select * from drawing_appearance_bindings').all()).toEqual([]);expect(backup.prepare('select * from drawing_association_audit').all()).toEqual([]);expect(backup.prepare("select * from products where sku='HISTORY'").all()).toEqual([]);expect(backup.pragma('integrity_check',{simple:true})).toBe('ok');}finally{backup.close();}
   expect(result.linkedHistoricalCount).toBe(1);expect(db.prepare('select product_id from drawing_appearance_bindings where record_id=?').get(id)).toEqual({product_id:result.product.id});expect(new DrawingAssociationService(db).history(-id)).toHaveLength(1);
  }finally{db.close();db=openDatabase(':memory:');rmSync(directory,{recursive:true,force:true});}

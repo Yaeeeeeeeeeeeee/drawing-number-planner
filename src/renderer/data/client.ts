@@ -1,3 +1,4 @@
+import type {ProductOrderMove} from '../../core/products/product-order';
 import type { ScanStatusView } from '../../core/files/file-service.js';
 import { createPackagingApi, type PackagingApi } from './packaging-client';
 import {createPlanningWorkspaceApi,type PlanningWorkspaceApi} from './planning-client';
@@ -369,6 +370,7 @@ export interface PlannerApi extends AppearanceApi, BomAppearanceApi, Partial<Dra
   deleteDictionary(id: number): Promise<void>;
   previewPermanentDictionaryDeletion(id: number): Promise<DictionaryDeletionPreview>;
   permanentlyDeleteDictionary(id: number, input: PermanentDictionaryDeletionInput): Promise<void>;
+  saveProductCatalogOrder?(move: ProductOrderMove): Promise<{ok:boolean}>;
   listProducts(filters?: Record<string, string | number | undefined>): Promise<ProductView[]>;
   createProduct(input: Record<string, unknown>): Promise<ProductView>;
   updateProduct(id: number, input: Record<string, unknown>): Promise<ProductView>;
@@ -655,6 +657,7 @@ export const apiClient: PlannerApi = {
   deleteDictionary: (id) => request(`/api/dictionaries/items/${id}`, { method: 'DELETE' }),
   previewPermanentDictionaryDeletion: (id) => request(`/api/dictionaries/items/${id}/permanent-deletion`),
   permanentlyDeleteDictionary: (id,input) => request(`/api/dictionaries/items/${id}/permanent`, json('DELETE',input)),
+  saveProductCatalogOrder: move => request('/api/products/catalog-order', json('PUT',move)),
   listProducts: async (filters = {}) => (await request<{ items: ProductView[] }>(`/api/products${queryString(filters)}`)).items,
   createProduct: (input) => request('/api/products', json('POST', input)),
   updateProduct: (id, input) => request(`/api/products/${id}`, json('PUT', input)),

@@ -1,14 +1,15 @@
 import { useModalFocus } from './useModalFocus';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronsLeft } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ChevronsLeft, ListTree } from 'lucide-react';
 import { PanelResizeHandle } from './PanelResizeHandle';
 import { useWorkspaceExtent } from './useWorkspaceExtent';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
 /** Layout only; panel movement never changes record selection or business state. */
-export function ModuleWorkspace({ children, navigation, detail, detailLabel, detailIdentity, onCloseDetail, fileWorkspace = false, resizable = false, drawingWorkspace = false, hideLayoutReset = false }: {
+export function ModuleWorkspace({ children, navigation, detail, detailLabel, detailIdentity, onCloseDetail, fileWorkspace = false, resizable = false, drawingWorkspace = false, hideLayoutReset = false, navigationAnchor }: {
   children: ReactNode; navigation?: ReactNode | ((controls: {collapseControl: ReactNode}) => ReactNode); detail?: ReactNode; detailLabel: string;
-  detailIdentity?: number | string; onCloseDetail(): void; fileWorkspace?: boolean; resizable?: boolean; drawingWorkspace?: boolean; hideLayoutReset?: boolean;
+  detailIdentity?: number | string; onCloseDetail(): void; fileWorkspace?: boolean; resizable?: boolean; drawingWorkspace?: boolean; hideLayoutReset?: boolean; navigationAnchor?: HTMLElement | null;
 }) {
   const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -51,16 +52,23 @@ export function ModuleWorkspace({ children, navigation, detail, detailLabel, det
   }, [navigationDocked]);
   useModalFocus({ panel, open: Boolean(modal), identity: `${modal}-${detailIdentity ?? ''}`,
     onClose: () => modal === 'detail' ? closeRef.current() : setNavigationOpen(false),
-    returnFocus: () => modal === 'detail' ? detailOrigin.current : null,
+    returnFocus: () => modal === 'detail' ? detailOrigin.current : toggle.current,
   });
 
   const navVisible = navigationDocked || navigationModal;
   const closeNavigation = () => { if(navigationDocked) { navigationFocus.current = 'toggle'; setNavigationCollapsed(true); } setNavigationOpen(false); };
   const collapseControl = <button type="button" className="text-button navigation-fold" aria-label={navigationDocked ? '收起产品导航' : '关闭产品导航'} title={navigationDocked ? '收起产品导航' : '关闭产品导航'} onClick={closeNavigation}><ChevronsLeft size={18} strokeWidth={1.8} aria-hidden="true"/></button>;
   const integratedNavigation = typeof navigation === 'function';
+  const navigationToggle = navigation && !navigationDocked && <button ref={toggle}
+    className="secondary-button module-navigation-toggle" type="button" aria-expanded={navigationModal}
+    aria-label="产品／批次导航" title="产品／批次导航"
+    onClick={() => { const canDock = !navigationAnchor && width >= navigationWidth + 820; if (canDock) navigationFocus.current = 'panel'; setNavigationCollapsed(!canDock); setNavigationOpen(!canDock); }}>
+    {navigationAnchor ? <ListTree size={18} aria-hidden="true"/> : '产品／批次导航'}
+  </button>;
   return <div ref={root} className={`module-workspace-viewport p4-workspace adaptive-data-workspace ${fileWorkspace ? 'file-workspace' : ''} ${drawingWorkspace ? 'drawing-workspace' : ''}`} style={{ '--workspace-available-height': `${height}px` } as CSSProperties}>
-    {(navigation && !navigationDocked || !hideLayoutReset && resizable && (preferredNavigation !== defaultNavigation || preferredDetail !== (drawingWorkspace ? 640 : 380))) && <div className="module-workspace-tools">
-      {navigation && !navigationDocked && <button ref={toggle} className="secondary-button module-navigation-toggle" type="button" aria-expanded={navigationModal} onClick={() => { const canDock = width >= navigationWidth + 820; if (canDock) navigationFocus.current = 'panel'; setNavigationCollapsed(false); setNavigationOpen(!canDock); }}>产品／批次导航</button>}
+    {navigationAnchor && navigationToggle && createPortal(navigationToggle,navigationAnchor)}
+    {(!navigationAnchor && navigationToggle || !hideLayoutReset && resizable && (preferredNavigation !== defaultNavigation || preferredDetail !== (drawingWorkspace ? 640 : 380))) && <div className="module-workspace-tools">
+      {!navigationAnchor && navigationToggle}
       {!hideLayoutReset && resizable && (preferredNavigation !== defaultNavigation || preferredDetail !== (drawingWorkspace ? 640 : 380)) && <button className="text-button" type="button" onClick={() => { setPreferredNavigation(defaultNavigation); setPreferredDetail(drawingWorkspace ? 640 : 380); }}>恢复默认宽度</button>}
     </div>}
     <div className={`p4-workspace-grid ${navigation && navigationDocked ? 'has-navigation' : ''}`} style={{ gridTemplateColumns: navigation && navigationDocked ? `${navigationWidth}px 10px minmax(0,1fr)` : 'minmax(0,1fr)' }}>

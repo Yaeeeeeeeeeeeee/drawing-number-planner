@@ -6,10 +6,14 @@
   #error InstallerOutput must be explicit
 #endif
 
+#ifndef ApplicationVersion
+  #error ApplicationVersion must be read from the packaged application
+#endif
+
 [Setup]
 AppId={{69BB0C19-7394-4ADC-92D1-54A7D56B32EF}
 AppName=图号规划器
-AppVersion=1.6.2
+AppVersion={#ApplicationVersion}
 AppPublisher=Drawing Number Planner
 DefaultDirName={localappdata}\Programs\DrawingNumberPlanner
 UsePreviousAppDir=no

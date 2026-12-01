@@ -30,5 +30,9 @@ it('accepts exactly pinned renderer icons/PDF reader and rejects unrelated packa
 it('keeps the Chinese installer product version equal to the packaged application version', () => {
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
   const installer = readFileSync('scripts/comprehensive-windows-installer.iss', 'utf8');
-  expect(/^AppVersion=(.+)$/m.exec(installer)?.[1]).toBe(version);
+  const workflow = readFileSync('.github/workflows/comprehensive-windows-delivery.yml','utf8');
+  expect(version).toBe('1.7.0');
+  expect(installer).toMatch(/^AppVersion=\{#ApplicationVersion\}$/m);
+  expect(workflow).toContain('Get-Content Comprehensive-Windows/resources/app/package.json');
+  expect(workflow).toContain('/DApplicationVersion=$version');
 });

@@ -17,10 +17,11 @@ interface ProductLinePickerProps {
   mode?: 'single' | 'multiple';
   disabled?: boolean;
   label?: string;
+  collapsible?: boolean;
 }
 
 export function ProductLinePicker({
-  products, selectedIds, onChange, mode = 'multiple', disabled, label = '选择产品型号',
+  products, selectedIds, onChange, mode = 'multiple', disabled, label = '选择产品型号', collapsible = false,
 }: ProductLinePickerProps) {
   const radioGroup = useId();
   const [search, setSearch] = useState('');
@@ -52,10 +53,8 @@ export function ProductLinePicker({
         onClick={() => onChange([...new Set([...selected, ...visible.map(item => item.id)])])}>全选当前结果</button>}
       <button type="button" disabled={!selected.size} onClick={() => onChange([])}>清空选择</button>
     </div>
-    {visible.length ? [...groups].map(([category, items]) => (
-      <fieldset className="product-line-picker-group" key={category}>
-        <legend>{category}</legend>
-        <div className="product-line-picker-options">
+    {visible.length ? [...groups].map(([category, items]) => {
+      const options = <div className="product-line-picker-options">
           {items.map(product => (
             <label className="product-line-picker-option" key={product.id}>
               <input type={multiple ? 'checkbox' : 'radio'} name={multiple ? undefined : radioGroup} value={product.id}
@@ -64,8 +63,10 @@ export function ProductLinePicker({
               {(product.sku || product.brandName) && <small>{[product.sku, product.brandName].filter(Boolean).join(' · ')}</small>}
             </label>
           ))}
-        </div>
-      </fieldset>
-    )) : <p className="product-line-picker-empty">{search.trim() ? '没有符合搜索条件的型号' : '暂无可选型号'}</p>}
+        </div>;
+      return collapsible
+        ? <details className="product-line-picker-group" key={category} open><summary>{category}</summary>{options}</details>
+        : <fieldset className="product-line-picker-group" key={category}><legend>{category}</legend>{options}</fieldset>;
+    }) : <p className="product-line-picker-empty">{search.trim() ? '没有符合搜索条件的型号' : '暂无可选型号'}</p>}
   </fieldset>;
 }

@@ -397,6 +397,16 @@ function usageFixture() {
 }
 
 describe('exact drawing business usage', () => {
+  it('classifies a drawing with both real batch references as current only', () => {
+    const f = usageFixture();
+    f.item(f.first, f.older);
+    f.item(f.second, f.newest);
+    f.item(f.second, f.newest, ids.second);
+    expect(drawings.search({ batchStatus: 'current', pageSize: 1 }).items.map(row => row.id)).toEqual([ids.first]);
+    expect(drawings.search({ batchStatus: 'historical', pageSize: 1 }).items.map(row => row.id)).toEqual([ids.second]);
+    expect(drawings.navigationCounts({ batchStatus: 'historical' }).total).toBe(1);
+  });
+
   it('uses exact current BOM pointers rather than latest batches and preserves cross-product evidence', () => {
     const f = usageFixture();
     f.item(f.first, f.older); f.item(f.second, f.newest);

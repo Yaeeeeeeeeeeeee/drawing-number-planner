@@ -788,7 +788,7 @@ export function applyAppearanceVersionSchema(database: PlannerDatabase): void {
   database.pragma('defer_foreign_keys = OFF');
 }
 
-export const CURRENT_SCHEMA_VERSION = 26;
+export const CURRENT_SCHEMA_VERSION = 27;
 
 /** Bound preservation checks by one row, including BLOBs in large existing databases. */
 function tableContentDigest(database: PlannerDatabase, table: string): string {
@@ -1073,6 +1073,25 @@ export function migrateDatabase(database: PlannerDatabase, safety: MigrationSafe
       database.prepare('insert into schema_migrations(version,applied_at) values(26,?)').run(new Date().toISOString());
       for(const table of tables)if(tableContentDigest(database,table)!==before[table])throw new Error('项目生成方式迁移历史内容校验失败');
       if((database.pragma('foreign_key_check') as unknown[]).length)throw new Error('项目生成方式迁移引用校验失败');
+    }
+    if (from < 27) {
+      database.exec(`create table product_catalog_order (
+        id integer primary key check(id=1),
+        payload text not null check(json_valid(payload))
+      )`);
+      const groups = new Map<string, number[]>();
+      const rows = database.prepare(`select product.id, product.product_category as category
+        from products product join dictionary_items brand on brand.id=product.brand_id
+        where product.deleted_at is null order by brand.name, product.model, product.id`).all() as {id:number;category:string}[];
+      for (const {id, category} of rows) {
+        const group = groups.get(category) ?? [];
+        group.push(id);
+        groups.set(category, group);
+      }
+      if (groups.size) database.prepare('insert into product_catalog_order values(1, ?)').run(JSON.stringify({
+        categories:[...groups.keys()], products:Object.fromEntries(groups),
+      }));
+      database.prepare('insert into schema_migrations values(27, ?)').run(new Date().toISOString());
     }
   })();
   } finally { database.pragma(`foreign_keys = ${foreignKeys ? 'ON' : 'OFF'}`); }

@@ -1,3 +1,4 @@
+import {ProductOrder,type ProductOrderMove} from './product-order.js';
 import type { PlannerDatabase } from '../../db/database.js';
 import { ensureProductIdentity, listRawProductIds, resolveCanonicalProductId } from './appearance-identity.js';
 import { DrawingAssociationService } from '../drawings/drawing-association-service.js';
@@ -12,12 +13,15 @@ export class ProductError extends Error {
 }
 
 export class ProductService {
+  private readonly order: ProductOrder;
   private readonly repository: ProductRepository;
-  constructor(private readonly database: PlannerDatabase) { this.repository = new ProductRepository(database); }
+  constructor(private readonly database: PlannerDatabase) { this.repository = new ProductRepository(database); this.order = new ProductOrder(database); }
 
   list(filters: ProductFilters = {}): { items: Product[] } {
-    return { items: this.repository.list(filters) };
+    return { items: this.order.sort(this.repository.list(filters)) };
   }
+
+  saveOrder(move: ProductOrderMove) { return this.order.save(move); }
 
   get(id: number): Product {
     const product = this.repository.get(id);

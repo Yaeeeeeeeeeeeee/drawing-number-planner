@@ -1,3 +1,4 @@
+import {SuccessFeedback,useSuccessFeedback} from '../components/SuccessFeedback';
 import { pdfFileName } from '../format/pdf-file-name';
 import {groupPdfFiles} from './pdf-list-groups';
 import {scanExecutionLabel, scanExecutionProgress, useOwnedScanProgress, useScanProgress} from './useScanProgress';
@@ -115,6 +116,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
   const [products, setProducts] = useState<ProductView[]>([]);
   const [batches, setBatches] = useState<MaterialBatchView[]>([]);
   const [total, setTotal] = useState(0);
+  const [navigationAnchor,setNavigationAnchor] = useState<HTMLSpanElement | null>(null);
   const [drawer,setDrawer]=useState<'filters'|'selection'|null>(null);
   const [filters, setFilters] = useState(() => initialTarget ? {...initialFilters, keyword: initialTarget.fullCode ?? ''} : initialFilters);
   const [navigationScope, setNavigationScope] = useState<PdfNavigationScope>(() => targetScope(initialTarget));
@@ -189,14 +191,9 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
   const [indexClearConfirming, setIndexClearConfirming] = useState(false); const [indexClearPhrase, setIndexClearPhrase] = useState('');
   const [clearingIndex, setClearingIndex] = useState(false);
   const [loadingChanges, setLoadingChanges] = useState(false);
-  const [error, setError] = useState(''); const [feedback, setFeedback] = useState<{text:string; sequence:number} | null>(null);
-  const message = feedback?.text;
-  const setMessage = (text:string) => setFeedback(previous => text ? {text,sequence:(previous?.sequence ?? 0)+1} : null);
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = window.setTimeout(() => setFeedback(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [feedback]); const searchRequest = useRef(0);
+  const [error, setError] = useState('');
+  const {feedback,setMessage} = useSuccessFeedback();
+  const searchRequest = useRef(0);
 
   const refreshLatestScan=async()=>{
     if(!api.getLatestFileScan)return;const request=++latestScanRequest.current;
@@ -543,7 +540,16 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
   const listRows = useMemo(() => groupPdfFiles(files).flatMap(group => group.files), [files]);
   const excludableIds=selectedFiles.filter(file=>!file.managementState||file.managementState==='included').map(file=>file.id);
   const restorableIds=selectedFiles.filter(file=>file.managementState==='ignored'||file.managementState==='needs_review').map(file=>file.id);
-  const navigation = ({collapseControl}: {collapseControl: ReactNode}) => <PdfProductBatchNavigation collapseControl={collapseControl} products={products} onDeleteBatch={api.previewMaterialBatchDeletion && api.deleteMaterialBatch ? batch=>void previewBatchDeletion(batch):undefined} onRenameBatch={api.renameMaterialBatch ? batch => {setRenameBatch(batch);setBatchName(batch.name);} : undefined} batches={batches} counts={navigationCounts} usageBatches={usageBatches} scope={navigationScope}
+  const reorderCatalog = async (move: import('../../core/products/product-order').ProductOrderMove) => {
+    try {
+      await api.saveProductCatalogOrder!(move);
+      setProducts(await api.listProducts({status:'all'}));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '保存产品排序失败');
+      try { setProducts(await api.listProducts({status:'all'})); } catch { /* Keep the last visible order. */ }
+    }
+  };
+  const navigation = ({collapseControl}: {collapseControl: ReactNode}) => <PdfProductBatchNavigation onReorder={!mock && api.saveProductCatalogOrder ? reorderCatalog : undefined} collapseControl={collapseControl} products={products} onDeleteBatch={api.previewMaterialBatchDeletion && api.deleteMaterialBatch ? batch=>void previewBatchDeletion(batch):undefined} onRenameBatch={api.renameMaterialBatch ? batch => {setRenameBatch(batch);setBatchName(batch.name);} : undefined} batches={batches} counts={navigationCounts} usageBatches={usageBatches} scope={navigationScope}
     onSelect={scope => { setNavigationScope(scope); setExpandedPathId(null); setPathCopyFailed(false); setError(''); setMessage('');
       const input = searchInput(latestSearch.current.values, 1, scope, pageSize);
       const cached = plannerQueryCache.get<Awaited<ReturnType<typeof api.searchPdfFiles>>>(queryKey('pdf:list',{cacheScope,...input}));
@@ -583,6 +589,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
       <span className="record-count" title="按所选导航和列表筛选统计">当前列表：{total} 条索引</span>
     </PageHeader>
     <div className="files-scan-toolbar">
+      <span className="files-navigation-anchor" ref={setNavigationAnchor}/>
       <FolderOpen size={16}/><b className="pdf-library-name">{settings.workspaceRoot?.split(/[\\/]/).filter(Boolean).at(-1) || '资料库'}</b>
       <span className="files-root-path" title={settings.workspaceRoot ?? ''}>{settings.workspaceRoot ?? '尚未设置资料根目录'}</span>
       <span title="按目录筛选条件统计">目录索引 {navigationCounts?.total ?? '—'}</span>
@@ -653,10 +660,10 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
 
     </details>
     {metadataLoading&&<p role="status">加载 PDF 辅助资料…</p>}{Object.keys(metadataErrors).length>0&&<p role="alert" className="error-banner">PDF 辅助资料加载失败：{Object.entries(metadataErrors).map(([name,reason])=>`${name}：${reason}`).join("；")}<button type="button" onClick={()=>{void refreshMetadata();void refreshNavigation(latestSearch.current.values);void refreshLatestScan();}}>重试 PDF 辅助资料</button></p>}
-    {error && <p className="error-banner" role="alert">{error}<button type="button" onClick={()=>void search()}>重新加载 PDF</button></p>}{message && <p key={feedback?.sequence} className="success-banner pdf-feedback" role="status"><strong>{message}</strong><button type="button" aria-label="关闭成功提示" onClick={()=>setMessage('')}><X size={16}/></button></p>}
+    {error && <p className="error-banner" role="alert">{error}<button type="button" onClick={()=>void search()}>重新加载 PDF</button></p>}<SuccessFeedback feedback={feedback} dismiss={()=>setMessage('')}/>
     {scanIncomplete&&<p className="files-stat-scope" role="status">本次扫描未完成；新增、变化、确认缺失和失败文件数尚未确定。</p>}
     {scanRetry && <button type="button" disabled={scanUnavailable} onClick={() => void scan(scanRetry.productId, scanRetry.category)}>按原范围重试</button>}
-    <ModuleWorkspace fileWorkspace resizable hideLayoutReset navigation={navigation} detailLabel="" onCloseDetail={() => {}}>
+    <ModuleWorkspace navigationAnchor={navigationAnchor} fileWorkspace resizable hideLayoutReset navigation={navigation} detailLabel="" onCloseDetail={() => {}}>
     <div className="pdf-command-row">
       <div className="pdf-search-field" role="search" aria-label="搜索当前 PDF 列表">
         <Search size={17} aria-hidden="true"/>

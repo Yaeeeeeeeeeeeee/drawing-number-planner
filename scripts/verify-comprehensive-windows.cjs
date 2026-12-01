@@ -30,12 +30,12 @@ async function observationScope(page,state){return require('./verify-packaging-r
 function qrState(file,name){const all=snapshot(file),code=all.product_qr_codes.find(row=>row.name===name);assert.ok(code,'Committed QR must exist in actual SQLite');const links=all.qr_manual_links.filter(row=>row.qr_code_id===code.id);return{code,links,files:links.map(link=>all.qr_manual_files.find(row=>row.id===link.file_id)),audit:all.qr_manual_audit.filter(row=>row.qr_code_id===code.id)};}
 async function go(page,label){const navigation=page.getByRole('navigation',{name:'主导航'});if(!await navigation.isVisible())await page.getByRole('button',{name:'展开导航',exact:true}).click();await navigation.getByRole('button',{name:label,exact:true}).click();await page.getByRole('heading',{name:label==='图号规划 / 更新包材'?'图号规划':label,exact:true}).waitFor();}
 async function assertQrListLayout(page,label){
- const table=page.locator('.qr-main-table > .table-wrap > table');await table.waitFor();
- const expected=['SKU','型号','产品类别','说明书','售后卡','菜谱','操作'];
+ const table=page.locator('.products-with-qr > .table-wrap > table');await table.waitFor();
+ const expected=['SKU','型号','品牌','产品类别','产品状态','说明书','售后卡','菜谱','操作'];
  assert.deepEqual((await table.locator(':scope > thead > tr > th').allTextContents()).map(text=>text.trim()),expected);
  assert.equal(await page.getByLabel('二维码每页数量',{exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'下一页',exact:true}).count(),0);
  const layout=await table.evaluate(element=>({alignments:[...element.querySelectorAll(':scope > thead > tr > th')].map(cell=>getComputedStyle(cell).textAlign),viewportRegion:element.parentElement.classList.contains('viewport-region'),visiblePrimaryRows:[...element.querySelectorAll(':scope > tbody > tr')].filter(row=>!row.classList.contains('expanded-table-row')&&!row.classList.contains('virtual-table-spacer')).length}));
- assert.deepEqual(layout.alignments,['center','center','center','center','center','center','center']);assert.equal(layout.viewportRegion,true);
+ assert.deepEqual(layout.alignments,expected.map(()=> 'center'));assert.equal(layout.viewportRegion,true);
  // Only real migrated fixture records are used here. Large-list DOM bounds are separately tested with 1000 product fixtures in Vitest.
  (report.qrListLayouts??=[]).push({label,columns:expected,traditionalPagination:false,...layout,longListStress:false});
 }
@@ -103,10 +103,10 @@ async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog
    await page.waitForTimeout(200);
    const viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,devicePixelRatio,screenWidth:screen.width,screenHeight:screen.height}));
    assert.equal(viewport.width,width);assert.equal(viewport.height,height);report.viewports.push({requested:{width,height},actual:viewport,scope:'Actual Electron renderer viewport; does not validate physical display/DPI/cross-monitor behavior'});
-   for(const label of ['产品档案','图号库','PDF 文件中心','包材模板','制图任务','二维码管理','BOM 管理','外发资料']){
+   for(const label of ['产品档案','图号库','PDF 文件中心','包材模板','制图任务','BOM 管理','外发资料']){
     const navigation=page.getByRole('navigation',{name:'主导航'});if(!await navigation.isVisible())await page.getByRole('button',{name:'展开导航',exact:true}).click();await navigation.getByRole('button',{name:label,exact:true}).click();
     await page.getByRole('heading',{name:label,exact:true}).waitFor();
-    await page.waitForTimeout(150);if(label==='二维码管理')await assertQrListLayout(page,`${width}x${height}`);
+    await page.waitForTimeout(150);if(label==='产品档案')await assertQrListLayout(page,`${width}x${height}`);
     if(['产品档案','PDF 文件中心','图号库','二维码管理'].includes(label))assert.equal(await page.locator('.table-pagination').count(),0,`${label} must use scrolling rather than traditional paging`);
     const uiControls=await page.evaluate(()=>({hiddenToggleVisible:[...document.querySelectorAll('.navigation-toggle[hidden]')].some(e=>getComputedStyle(e).display!=='none'),selectHeights:[...document.querySelectorAll('.page-surface select')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect().height)}));
     assert.equal(uiControls.hiddenToggleVisible,false);assert.ok(uiControls.selectHeights.every(height=>Math.abs(height-36)<1),`${label} controls must share 36px height`);
@@ -219,7 +219,7 @@ async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog
  let linkedState,replacedState,qrObservationScope;
  app=await launch();try{
   const page=await ready(app);assert.equal(await app.evaluate(({app})=>app.getPath('userData')),legacy);assert.equal(await app.evaluate(({app})=>app.getVersion()),version.applicationVersion);qrObservationScope=await observationScope(page,beforeQr);require('./verify-packaging-restart.cjs')(beforeQr,snapshot(path.join(legacy,'planner.db')),qrObservationScope);report.restartPreservesDatabase=true;
-  await go(page,'二维码管理');await assertQrListLayout(page,'before-native-association');const productRow=page.getByRole('button',{name:'展开 M1 的二维码用途',exact:true}).locator('xpath=ancestor::tr');
+  await go(page,'产品档案');await assertQrListLayout(page,'before-native-association');const productRow=page.getByRole('button',{name:'展开 M1 的二维码用途',exact:true}).locator('xpath=ancestor::tr');
   const shortcut=productRow.getByRole('button',{name:'售后卡：未配置，关联文件',exact:true});await expect(shortcut).toHaveAttribute('title','售后卡：未配置，关联文件');await shortcut.click();
   const modal=page.getByRole('dialog',{name:'手动关联二维码'});await modal.waitFor();
   assert.equal(await modal.evaluate(element=>element.contains(document.activeElement)),true);
@@ -232,15 +232,16 @@ async function ready(app,dialog){try{await waitForNativeDesktopWindow(app,dialog
  }finally{await app.close();}
  // A fresh real Electron process must reload the new external file and metadata.
  app=await launch();try{
-  const page=await ready(app);assert.deepEqual(qrState(path.join(legacy,'planner.db'),qrName),linkedState);await go(page,'二维码管理');
+  const page=await ready(app);assert.deepEqual(qrState(path.join(legacy,'planner.db'),qrName),linkedState);await go(page,'产品档案');
   await page.getByRole('button',{name:'展开 M1 的二维码用途',exact:true}).click();
   const qrDetails=page.locator('.qr-manual-subtable').getByRole('table');
-  assert.deepEqual((await qrDetails.getByRole('columnheader').allTextContents()).map(text=>text.trim()),['用途','关联文件','网址','业务状态']);
+  assert.deepEqual((await qrDetails.getByRole('columnheader').allTextContents()).map(text=>text.trim()),['用途','关联文件','网址','二维码状态','操作']);
   await expect(qrDetails.getByRole('link',{name:'打开网址',exact:true}).filter({has:page.locator('svg')}).first()).toBeVisible();
   await qrDetails.getByRole('button',{name:`查看 ${qrName}`,exact:true}).click();await page.getByRole('heading',{name:qrName,exact:true}).waitFor();
   await page.getByText(firstPdf,{exact:true}).waitFor();await page.screenshot({path:path.join(evidence,'Windows-原生二维码PDF-关联后重启.png')});
   await page.getByRole('button',{name:'更换文件',exact:true}).click();await chooseAndCommitQr(page,replacementPdf,'QR替换');replacedState=qrState(path.join(legacy,'planner.db'),qrName);assert.deepEqual(replacedState.code,linkedState.code);assert.equal(replacedState.links.length,2);assert.equal(replacedState.files[1].absolute_path,replacementPdf);assert.equal(replacedState.files[1].content_sha256,replacementHash);assert.equal(replacedState.links[1].unlinked_at,null);assert.ok(replacedState.links[0].unlinked_at);assert.deepEqual(replacedState.files[0],linkedState.files[0]);assert.deepEqual(replacedState.audit[0],linkedState.audit[0]);
   await page.waitForFunction(()=>document.querySelector('details.qr-file-section')?.querySelectorAll('p').length===2);
+  page.once('dialog',dialog=>void dialog.accept());
   await page.getByRole('button',{name:'解除关联',exact:true}).click();await page.getByText('已解除当前文件关联，历史记录保留。',{exact:true}).waitFor();
   const unlinked=qrState(path.join(legacy,'planner.db'),qrName);assert.deepEqual(unlinked.code,linkedState.code);assert.equal(unlinked.links.length,2);assert.ok(unlinked.links.every(link=>link.unlinked_at));assert.deepEqual(unlinked.files,replacedState.files);assert.deepEqual(unlinked.audit.slice(0,2),replacedState.audit);assert.equal(unlinked.audit[2].event,'unlink');assertPreservedRows(beforeQr,snapshot(path.join(legacy,'planner.db')),qrObservationScope);
   assert.equal(createHash('sha256').update(fs.readFileSync(firstPdf)).digest('hex'),firstHash);assert.equal(createHash('sha256').update(fs.readFileSync(replacementPdf)).digest('hex'),replacementHash);

@@ -37,7 +37,7 @@ const cacheApiIds = new WeakMap<object,number>();
 let nextCacheApiId=1;
 const sourceColumnPreference = 'planner:drawings:show-origin';
 const drawingLayoutIds = ['drawing-library', 'drawing-library:product', 'drawing-library:origin', 'drawing-library:product:origin'];
-const emptyFilters = { drawingNumber: '', model: '', keyword: '', sku: '', productCategory: '', sourcePresence: 'all', outlinedPresence: 'all', brandId: '', appearanceId: '', mainCategoryId: '', projectItemId: '', colorId: '', materialBatchId: '', status: '', deletionState: 'normal', exactDrawingNumber: false };
+const emptyFilters = { drawingNumber: '', model: '', keyword: '', sku: '', productCategory: '', sourcePresence: 'all', outlinedPresence: 'all', brandId: '', appearanceId: '', mainCategoryId: '', projectItemId: '', colorId: '', materialBatchId: '', batchStatus: '', status: '', deletionState: 'normal', exactDrawingNumber: false };
 
 export interface DrawingPdfNavigationTarget { productId?: number; materialBatchId?: number; fullCode: string; }
 export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf, onNavigateBom, onNavigatePlanning, registerLeaveGuard,navigationTarget }: { navigationTarget?:{productId:number;appearanceVersionId?:number;revision?:number;drawingIds?:number[];fullCodes?:string[];initialDrawingId?:number}; api: PlannerApi; active?: boolean; onNavigatePlanning?(): void; registerLeaveGuard?(guard:(() => boolean) | null): void; onNavigateBom?(target: {productId:number;bomVersionId:number}): void; onNavigatePdf?(target: DrawingPdfNavigationTarget): void }) {
@@ -52,6 +52,7 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   const listRequest = useRef(0);
   const maintainingRef = useRef(false);
   useEffect(() => () => { detailRequest.current++; }, []);
+  const [navigationAnchor,setNavigationAnchor] = useState<HTMLSpanElement | null>(null);
   const [scope, setScope] = useState<CatalogNavigationScope>({kind:'all'});
   const [navigationCounts, setNavigationCounts] = useState<CatalogNavigationCounts | null>(null);
   const countsRequest = useRef(0);
@@ -455,8 +456,8 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
     {repairPreview && <section className="drawing-association-preview" aria-label="关联诊断预览"><h3>关联诊断预览</h3>{repairPreview.summary && <p>历史图号已关联 {repairPreview.summary.historicalAssociated} / {repairPreview.summary.historicalTotal} · 正式图号已关联 {repairPreview.summary.plannedAssociated} / {repairPreview.summary.plannedTotal} · 待确认 {repairPreview.summary.ready} · 歧义 {repairPreview.summary.ambiguous} · 冲突 {repairPreview.summary.conflicts}</p>}<div className="drawing-association-records">{repairPreview.records.map(row=><p key={row.signedId}>{row.fullCode} · {{associated:'已确认',ready:'唯一候选，可直接归类','missing-product':'缺少产品依据','missing-version':'缺少关联依据',ambiguous:'候选有歧义',conflict:'依据冲突'}[row.state]} · {row.evidence.join('；')} · {row.targets.map(target=>products.find(product=>product.id===target.productId)?.model??`产品 #${target.productId}`).join('；')}</p>)}</div>
       <button type="button" disabled={maintaining||diagnosisLoading||Boolean(diagnosisError)||!repairPreview.records.some(row=>row.state==='ready')} onClick={()=>{if(maintainingRef.current)return;setMaintaining(true);const targets=repairPreview.records.filter(row=>row.state==='ready').flatMap(row=>row.targets);void api.confirmDrawingAssociations?.({targets,fingerprint:repairPreview.fingerprint,reason:'核验诊断证据后批量确认',confirmed:true}).then(async(result)=>{setAssociationResult(result);closeDiagnosis();await refreshCurrentQuery();}).catch(reason=>setError(reason.message)).finally(()=>setMaintaining(false));}}>人工确认候选关联</button><button type="button" onClick={closeDiagnosis}>关闭预览</button></section>}
     {associationResult && <p role="status" className="drawing-association-result">已更新 {associationResult.updated} 条关联{associationResult.before && associationResult.after && <> · 历史已关联 {associationResult.before.historicalAssociated} → {associationResult.after.historicalAssociated} / {associationResult.after.historicalTotal} · 正式已关联 {associationResult.before.plannedAssociated} → {associationResult.after.plannedAssociated} / {associationResult.after.plannedTotal}</>}<button className="text-button" type="button" aria-label="关闭关联结果" onClick={()=>setAssociationResult(null)}>关闭</button></p>}
-    <ModuleWorkspace drawingWorkspace resizable hideLayoutReset navigation={({ collapseControl }) => <ProductCatalogNavigation products={products} batches={catalogBatches} usageBatches={navigationBatches} counts={navigationCounts} scope={scope} onSelect={navigateScope} mode="drawings" mainCategories={mainCategories} collapseControl={collapseControl} />} detail={detailPanel} detailLabel="图号详情" detailIdentity={selected?.id} onCloseDetail={() => {if(maintainingRef.current) return; detailRequest.current++; pdfRequest.current++; setSelected(null);}}>
-    <header className="drawing-list-heading"><h2 className="drawing-scope-title">{scopeTitle}</h2><span>{total} 个图号</span><div className="drawing-column-settings" onKeyDown={event => {
+    <ModuleWorkspace navigationAnchor={navigationAnchor} drawingWorkspace resizable hideLayoutReset navigation={({ collapseControl }) => <ProductCatalogNavigation products={products} batches={catalogBatches} usageBatches={navigationBatches} counts={navigationCounts} scope={scope} onSelect={navigateScope} mode="drawings" mainCategories={mainCategories} collapseControl={collapseControl} />} detail={detailPanel} detailLabel="图号详情" detailIdentity={selected?.id} onCloseDetail={() => {if(maintainingRef.current) return; detailRequest.current++; pdfRequest.current++; setSelected(null);}}>
+    <header className="drawing-list-heading"><span className="drawing-navigation-anchor" ref={setNavigationAnchor}/><h2 className="drawing-scope-title">{scopeTitle}</h2><span>{total} 个图号</span><div className="drawing-column-settings" onKeyDown={event => {
       if (columnSettingsOpen && event.key === 'Escape') {
         event.stopPropagation();
         closeColumnSettings();
@@ -467,17 +468,12 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
         <label><input type="checkbox" checked={showOrigin} onChange={event => changeSourceVisibility(event.target.checked)} />显示来源列</label>
         <button className="text-button" type="button" onClick={resetLayout}>恢复默认表格布局</button>
       </div>}
-    </div></header>
-    {navigationFocus.length>0&&<section className="drawing-list-heading" aria-label="本次图号定位" style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><strong>本次图号 · {navigationFocus.length}</strong>{navigationFocus.map(item=><button key={item.id} type="button" className="text-button" aria-label={`定位图号 ${item.fullCode??item.id}`} aria-pressed={selected?.id===item.id} onClick={()=>void openDetail(item)}>{item.fullCode??`图号记录 ${item.id}`}</button>)}</section>}
-    <form className="filter-bar filter-grid drawing-search-bar" onSubmit={submit}>
-      <label><span>关键词</span><input aria-label="关键词" placeholder="搜索图号/部件名" value={filters.keyword} onChange={(event) => set('keyword', event.target.value)} /></label>
-      {dictionarySelect('主类别', 'mainCategoryId', 'main_category')}
-      <label><span>状态</span><select aria-label="状态" value={filters.status} onChange={event => set('status',event.target.value)}><option value="">全部</option><option value="reserved">待启动</option><option value="active">使用中</option><option value="inactive">已停用</option></select></label>
-      {((options.color?.length ?? 0) > 0 || filters.colorId) && dictionarySelect('颜色', 'colorId', 'color')}
-      <button className="primary-button" type="submit" disabled={loading}>{loading ? '查询中…' : '查询'}</button>
-      <button className="text-button" type="button" onClick={() => setMoreFilters((value) => !value)}>{moreFilters ? '收起筛选' : '更多筛选'}</button>
-      {!filteredEmpty && <button className="text-button" type="button" onClick={clearFilters} disabled={loading}>清除筛选</button>}
-      {moreFilters && <div className="drawing-advanced-filters">      <label className="check-field"><input aria-label="精确图号" type="checkbox" checked={filters.exactDrawingNumber} onChange={(event) => set('exactDrawingNumber', event.target.checked)} /><span>精确图号</span></label>
+    </div>
+    <div className="drawing-extra-search" onKeyDown={event=>{if(event.key==='Escape')setMoreFilters(false);}}>
+      <button className="text-button" type="button" aria-expanded={moreFilters} aria-controls="drawing-extra-search-fields" onClick={()=>setMoreFilters(value=>!value)}>
+        {moreFilters?'收起筛选':'更多筛选'}
+      </button>
+      {moreFilters && <div id="drawing-extra-search-fields" className="drawing-advanced-filters">      <label className="check-field"><input aria-label="精确图号" type="checkbox" checked={filters.exactDrawingNumber} onChange={(event) => set('exactDrawingNumber', event.target.checked)} /><span>精确图号</span></label>
       <label><span>完整图号</span><input aria-label="完整图号" value={filters.drawingNumber} onChange={(event) => set('drawingNumber', event.target.value)} /></label>
       <label><span>型号</span><input aria-label="型号" value={filters.model} onChange={(event) => set('model', event.target.value)} /></label>
       <label><span>SKU</span><input aria-label="SKU" value={filters.sku} onChange={(event) => set('sku', event.target.value)} /></label>
@@ -487,6 +483,19 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
         <label><span>删除状态</span><select aria-label="删除状态" value={filters.deletionState} onChange={(event) => set('deletionState', event.target.value)}><option value="normal">正常图号</option><option value="deleted-retained">已删除 / 保留占号</option><option value="deleted-released">已删除 / 已释放</option><option value="all">全部</option></select></label>
         <label><span>源文件</span><select aria-label="源文件" value={filters.sourcePresence} onChange={(event) => set('sourcePresence', event.target.value)}><option value="all">全部</option><option value="present">已有</option><option value="missing">缺失</option></select></label>
         <label><span>转曲后文件</span><select aria-label="转曲后文件" value={filters.outlinedPresence} onChange={(event) => set('outlinedPresence', event.target.value)}><option value="all">全部</option><option value="present">已有</option><option value="missing">缺失</option></select></label></div>}
+    </div></header>
+    {navigationFocus.length>0&&<section className="drawing-list-heading" aria-label="本次图号定位" style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><strong>本次图号 · {navigationFocus.length}</strong>{navigationFocus.map(item=><button key={item.id} type="button" className="text-button" aria-label={`定位图号 ${item.fullCode??item.id}`} aria-pressed={selected?.id===item.id} onClick={()=>void openDetail(item)}>{item.fullCode??`图号记录 ${item.id}`}</button>)}</section>}
+    <form className="filter-bar filter-grid drawing-search-bar" onSubmit={submit}>
+      <label><span>关键词</span><input aria-label="关键词" placeholder="搜索图号/部件名" value={filters.keyword} onChange={(event) => set('keyword', event.target.value)} /></label>
+      {dictionarySelect('主类别', 'mainCategoryId', 'main_category')}
+      <label><span>状态</span><select aria-label="状态" value={filters.status} onChange={event => set('status',event.target.value)}><option value="">全部</option><option value="reserved">待启动</option><option value="active">使用中</option><option value="inactive">已停用</option></select></label>
+      {((options.color?.length ?? 0) > 0 || filters.colorId) && dictionarySelect('颜色', 'colorId', 'color')}
+      <label><span>批次状态</span><select aria-label="批次状态" value={filters.batchStatus} onChange={event => set('batchStatus',event.target.value)}>
+        <option value="">全部</option><option value="current">当前批次</option><option value="historical">历史批次</option>
+      </select></label>
+      <button className="primary-button drawing-query-action" type="submit" disabled={loading}>{loading ? '查询中…' : '查询'}</button>
+      {!filteredEmpty && <button className="secondary-button drawing-query-action" type="button" onClick={clearFilters} disabled={loading}>清除筛选</button>}
+
     </form>
     <div className="batch-toolbar">
       {mockMode ? selectedCount > 0 && <section className="drawing-batch-delete" aria-label="批量删除图号"><button className="text-button danger" type="button" disabled title="Mock 仅用于只读预览">批量删除（已选 {selectedCount} 项）</button></section>
@@ -513,7 +522,7 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
         { key: 'code', label: '完整图号',width:240,minWidth:190,align:'left', render: (item) => <span className="drawing-code-inline"><button className="link-button" type="button"
           ref={(node) => { if (node) disclosureButtons.current.set(item.id, node); else disclosureButtons.current.delete(item.id); }}
           aria-expanded={selected?.id === item.id} aria-controls={`drawing-detail-${item.id}`}>{item.fullCode}</button><CopyDrawingCode code={item.fullCode} /></span> },
-        { key: 'category', label: '主类别 / 项目',width:210,minWidth:140,align:'left', render: (item) => <><span className="drawing-category-project" title={`${item.mainCategoryName} / ${item.projectItemName}`}><span className="drawing-category-badge" style={drawingCategoryStyle(item)}>{item.mainCategoryName}</span><span className="drawing-category-divider" aria-hidden="true">/</span><span className="drawing-project-name">{item.projectItemName}</span></span>{item.dictionaryMappingStatus === 'unmapped' && <small className="mapping-warning">字典待映射</small>}</> },
+        { key: 'category', label: '主类别 / 项目',width:210,minWidth:140,align:'center', render: (item) => <><span className="drawing-category-project" title={`${item.mainCategoryName} / ${item.projectItemName}`}><span className="drawing-category-badge" style={drawingCategoryStyle(item)}>{item.mainCategoryName}</span><span className="drawing-category-divider" aria-hidden="true">/</span><span className="drawing-project-name">{item.projectItemName}</span></span>{item.dictionaryMappingStatus === 'unmapped' && <small className="mapping-warning">字典待映射</small>}</> },
         ...(showOrigin ? [{ key: 'origin', label: '来源',width:100,minWidth:90,align:'center', render: (item) => <span className="drawing-origin-cell">{item.origin === 'planned' ? '正式规划' : '历史扫描'}</span> }] satisfies TableColumn<DrawingView>[] : []),
         ...(scope.productId ? [] : [{key:'product',label:'关联产品',width:120,minWidth:100,align:'center',render:item=>item.productId?item.model:'待关联'}] satisfies TableColumn<DrawingView>[]),
         {key:'color',label:'颜色',width:100,minWidth:85,align:'center',render:item=>item.colorName?.trim()||'未识别'},

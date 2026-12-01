@@ -1,3 +1,5 @@
+import {QrCodesPage,type ProductQrWorkspace} from './QrCodesPage';
+import {ChevronDown,ChevronRight} from 'lucide-react';
 import {isQrPurposeApplicable} from '../../core/qr/qr-applicability';
 import './v4-page-tables.css';
 import type { ProductVersionTarget } from './products/ProductAppearancePanel';
@@ -23,10 +25,20 @@ const blankHistorical = { brandId: '', productSizeId: '', defaultAppearanceId: '
 const sameCandidate = (left: HistoricalProductCandidateView, right: HistoricalProductCandidateView) =>
   left.productCategory === right.productCategory && left.sku === right.sku && left.model === right.model;
 
-export function ProductsPage({ api, onOpenQr, onOpenVersion, active = true }: { api: PlannerApi & AppearanceApi; onOpenVersion?: (target: ProductVersionTarget) => void; onOpenQr?: (target: ProductQrTarget) => void; active?: boolean }) {
-  return isProductsMockEnabled() ? new URLSearchParams(window.location.search).get('flow') === 'bom' ? <ProductBomRoundtripMock/> : <ProductsMockPage/> : <ProductsWorkspace api={api} onOpenQr={onOpenQr} onOpenVersion={onOpenVersion} active={active}/>;
+interface ProductsPageProps {
+  api: PlannerApi & AppearanceApi;
+  onOpenVersion?: (target: ProductVersionTarget) => void;
+  onOpenQr?: (target: ProductQrTarget) => void;
+  active?: boolean;
+  integrateQr?: boolean;
 }
-function ProductsWorkspace({ api, onOpenQr, active = true }: { api: PlannerApi & AppearanceApi; onOpenVersion?: (target: ProductVersionTarget) => void; onOpenQr?: (target: ProductQrTarget) => void; active?: boolean }) {
+export function ProductsPage({integrateQr, ...props}:ProductsPageProps) {
+  if (isProductsMockEnabled()) return new URLSearchParams(window.location.search).get('flow') === 'bom' ? <ProductBomRoundtripMock/> : <ProductsMockPage/>;
+  if (integrateQr) return <QrCodesPage api={props.api} active={props.active}
+    renderProducts={workspace=><ProductsWorkspace {...props} qrWorkspace={workspace}/>}/>;
+  return <ProductsWorkspace {...props}/>;
+}
+function ProductsWorkspace({api,onOpenQr,active=true,qrWorkspace}:ProductsPageProps&{qrWorkspace?:ProductQrWorkspace}) {
   const [queryState, setQueryState] = useState<QueryState>('idle');
   const [queryError, setQueryError] = useState('');
   const [queriedFilters, setQueriedFilters] = useState<Record<string, string | number>>({ status: 'all' });
@@ -56,6 +68,24 @@ function ProductsWorkspace({ api, onOpenQr, active = true }: { api: PlannerApi &
   const [status, setStatus] = useState('all');
   const [brandFilter, setBrandFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [expanded,setExpanded] = useState<Set<number>>(new Set());
+  const [purposeFilter,setPurposeFilter] = useState('');
+  const [qrStatus,setQrStatus] = useState('');
+  const [appliedQr,setAppliedQr] = useState({purpose:'',status:''});
+  const setProductExpanded = (id:number, open:boolean) => setExpanded(current=>{
+    const next = new Set(current);
+    if(open)next.add(id);else next.delete(id);
+    return next;
+  });
+  const visibleItems = !qrWorkspace || !appliedQr.purpose && !appliedQr.status ? items : items.filter(product =>
+    qrWorkspace.purposes.some(purpose=>{
+      if(appliedQr.purpose && String(purpose.id)!==appliedQr.purpose) return false;
+      const codes = qrWorkspace.codes.filter(code=>(code.canonicalProductId??code.productId)===product.id&&code.purposeId===purpose.id);
+      if(codes.length) return !appliedQr.status || codes.some(code=>code.status===appliedQr.status);
+      const applicable = purpose.status==='active' && isQrPurposeApplicable(purpose,product.productCategory);
+      return appliedQr.status==='inapplicable' ? !applicable : applicable && (!appliedQr.status || appliedQr.status==='unconfigured');
+    }),
+  );
   const [form, setForm] = useState(blank);
   const [historicalOpen, setHistoricalOpen] = useState(false);
   const [historicalLoading, setHistoricalLoading] = useState(false);
@@ -251,17 +281,32 @@ function ProductsWorkspace({ api, onOpenQr, active = true }: { api: PlannerApi &
       </footer>
     </aside>
   </div>, document.body);
-  return <section ref={root} className="page-surface page-enter products-integrated products-compact">
+  return <section ref={root} className={`page-surface page-enter products-integrated products-compact${qrWorkspace?' qr-manual-page products-with-qr':''}`}>
     <div className="page-sticky-controls">
     <PageHeader title="产品档案" description="产品档案是图号、BOM 与 PDF 记录共用的产品身份来源。">
       <div className="header-actions"><button className="secondary-button" onClick={() => void openHistoricalCandidates()} type="button">识别历史产品</button><button className="primary-button product-create" onClick={event => openCreate(event.currentTarget)} type="button">新建产品</button></div>
     </PageHeader>
-    <form className="filter-bar" onSubmit={(event) => { event.preventDefault(); scroll.current = { table: 0, left: 0, workspace: 0 }; void load({ search, status, ...(brandFilter ? { brandId: Number(brandFilter) } : {}), ...(categoryFilter ? { productCategory: categoryFilter } : {}) }); }}>
+    <form className="filter-bar" onSubmit={(event) => { event.preventDefault(); setAppliedQr({purpose:purposeFilter,status:qrStatus}); scroll.current = { table: 0, left: 0, workspace: 0 }; void load({ search, status, ...(brandFilter ? { brandId: Number(brandFilter) } : {}), ...(categoryFilter ? { productCategory: categoryFilter } : {}) }); }}>
       <label><span>SKU / 型号</span><input aria-label="搜索产品" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       <label><span>品牌</span><select aria-label="筛选品牌" value={brandFilter} onChange={(event) => setBrandFilter(event.target.value)}><option value="">全部</option>{brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label><span>产品类别</span><select aria-label="筛选产品类别" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="">全部</option>{[...new Set(allProducts.map((item) => item.productCategory))].map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
-      <label><span>状态</span><select aria-label="产品状态" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">全部</option><option value="active">启用中</option><option value="inactive">已停用</option></select></label>
+      <label><span>产品状态</span><select aria-label="产品状态" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">全部</option><option value="active">启用中</option><option value="inactive">已停用</option></select></label>
+      {qrWorkspace && <>
+        <label><span>用途</span><select aria-label="筛选用途" value={purposeFilter} onChange={event=>setPurposeFilter(event.target.value)}>
+          <option value="">全部</option>{qrWorkspace.purposes.map(purpose=><option key={purpose.id} value={purpose.id}>{purpose.displayName}</option>)}
+        </select></label>
+        <label><span>二维码状态</span><select aria-label="筛选二维码状态" value={qrStatus} onChange={event=>setQrStatus(event.target.value)}>
+          <option value="">全部</option><option value="active">已启用</option><option value="inactive">已停用</option>
+          <option value="unconfigured">未配置</option><option value="inapplicable">不适用</option>
+        </select></label>
+      </>}
       <button className="primary-button" type="submit">筛选</button>
+      {qrWorkspace && <button className="secondary-button" type="button" onClick={()=>{
+        setSearch('');setBrandFilter('');setCategoryFilter('');setStatus('all');setPurposeFilter('');setQrStatus('');
+        setAppliedQr({purpose:'',status:''});
+        scroll.current={table:0,left:0,workspace:0};
+        void load();
+      }}>重置</button>}
     </form>
     <div className="page-query-feedback"><QueryFeedback state={queryState} error={queryError} onRetry={() => initialLoaded ? void load(queriedFilters) : loadInitial()}/></div>
     </div>
@@ -271,28 +316,36 @@ function ProductsWorkspace({ api, onOpenQr, active = true }: { api: PlannerApi &
       {historicalLoading ? <p className="muted-text">正在读取候选…</p> : historicalCandidates.length === 0
         ? <p className="muted-text">没有可确认的历史产品候选。</p>
         : <div className="historical-candidate-list">{historicalCandidates.map((candidate) => <article key={`${candidate.productCategory}\u0000${candidate.sku}\u0000${candidate.model}`} className="historical-candidate-card">
+          <div className="historical-candidate-summary">
           <div><strong>{candidate.sku}</strong><span>{candidate.model} · {candidate.productCategory}</span><small>{candidate.historicalDrawingCount} 个历史图号</small></div>
           {candidate.ambiguous ? <p className="candidate-warning">目录信息有歧义，请先人工整理或补充确认</p>
-            : <button className="secondary-button" type="button" onClick={() => chooseHistoricalCandidate(candidate)}>确认建立 {candidate.model}</button>}
+            : <button className="secondary-button historical-candidate-trigger" type="button" onClick={() => chooseHistoricalCandidate(candidate)}>确认建立 {candidate.model}</button>}
+          </div>
           {selectedCandidate && sameCandidate(candidate, selectedCandidate) && <form className="historical-confirm-form panel-enter" onSubmit={confirmHistoricalCandidate}>
             <div><p className="eyebrow">MANUAL CONFIRMATION</p><h3>{selectedCandidate.sku} · {selectedCandidate.model}</h3><p>确认后将建立正式产品档案，并仅关联这个目录组合对应的历史图号。</p></div>
             <label><span>品牌</span><select aria-label="历史产品品牌" value={historicalForm.brandId} onChange={(event) => setHistoricalForm((current) => ({ ...current, brandId: event.target.value }))} required><option value="">请选择</option>{brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             <label><span>品类尺寸</span><select aria-label="历史产品品类尺寸" value={historicalForm.productSizeId} onChange={(event) => setHistoricalForm((current) => ({ ...current, productSizeId: event.target.value }))} required><option value="">请选择</option>{sizes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             <label><span>默认外观</span><select aria-label="历史产品默认外观" value={historicalForm.defaultAppearanceId} onChange={(event) => setHistoricalForm((current) => ({ ...current, defaultAppearanceId: event.target.value }))} required><option value="">请选择</option>{appearances.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <div className="form-actions"><button className="text-button" type="button" onClick={() => setSelectedCandidate(null)}>取消</button><button className="primary-button" type="submit" disabled={Boolean(dictionaryError) || !historicalForm.brandId || !historicalForm.productSizeId || !historicalForm.defaultAppearanceId}>确认建立产品档案</button></div>
+            <div className="historical-confirm-actions"><button type="button" onClick={() => setSelectedCandidate(null)}>取消</button><button type="submit" disabled={Boolean(dictionaryError) || !historicalForm.brandId || !historicalForm.productSizeId || !historicalForm.defaultAppearanceId}>确认建立产品档案</button></div>
           </form>}
         </article>)}</div>}
       {historicalMessage && <p className="success-banner">{historicalMessage}</p>}
     </section>}
     {!editorOpen && error && <p className="error-banner">{error}</p>}
-    {items.length === 0 ? queryState !== 'ready' ? null : <EmptyState title={Object.entries(queriedFilters).some(([key,value]) => key === 'status' ? value !== 'all' : Boolean(value)) ? '没有符合筛选条件的产品' : '还没有产品档案'} description="先完成编码字典，再创建首个产品型号。" symbol="品" /> :
-      <><DataTable tableId="products.archive" selectedRowId={selectedId} onRowClick={item => setSelectedId(item.id)} fillViewport virtualize virtualKey={JSON.stringify(queriedFilters)} items={items} columns={[
-        { key: 'sku', label: 'SKU', width:210, minWidth:130, align:'center', render: item => <strong title={item.sku ?? undefined}>{item.sku ?? '待补录'}</strong> },
+    {visibleItems.length === 0 ? queryState !== 'ready' ? null : <EmptyState title={appliedQr.purpose || appliedQr.status || Object.entries(queriedFilters).some(([key,value]) => key === 'status' ? value !== 'all' : Boolean(value)) ? '没有符合筛选条件的产品' : '还没有产品档案'} description="先完成编码字典，再创建首个产品型号。" symbol="品" /> :
+      <><DataTable tableId="products.archive" selectedRowId={selectedId} onRowClick={item => setSelectedId(item.id)} fillViewport virtualize virtualKey={JSON.stringify([queriedFilters,appliedQr])} items={visibleItems} renderExpandedRow={item=>expanded.has(item.id)?qrWorkspace?.details(item):null} columns={[
+        { key: 'sku', label: 'SKU', width:210, minWidth:130, align:'center', render:item=>qrWorkspace ? <button type="button" className="text-button qr-expand"
+          aria-expanded={expanded.has(item.id)} aria-label={`${expanded.has(item.id)?'收起':'展开'} ${item.model} 的二维码用途`}
+          onClick={()=>setProductExpanded(item.id,!expanded.has(item.id))}>
+          {expanded.has(item.id)?<ChevronDown size={18} aria-hidden="true"/>:<ChevronRight size={18} aria-hidden="true"/>}
+          <strong title={item.sku??undefined}>{item.sku??'待补录'}</strong>
+        </button> : <strong title={item.sku??undefined}>{item.sku??'待补录'}</strong> },
         { key: 'model', label: '型号', width:170, minWidth:130, align:'center', render: item => <span className="product-model" title={item.model}><span>{item.model.slice(0, -6)}</span><span>{item.model.slice(-6)}</span></span> },
         { key: 'brand', label: '品牌', width:130, minWidth:130, align:'center', render: item => item.brandName },
         { key: 'category', label: '产品类别', width:150, minWidth:130, align:'center', render: item => item.productCategory },
-        { key: 'status', label: '状态', width:120, minWidth:120, align:'center', render: item => <span className={`status-text ${item.status}`}>{item.status === 'active' ? '启用中' : '已停用'}</span> },
+        { key: 'status', label: qrWorkspace?'产品状态':'状态', width:120, minWidth:120, align:'center', render: item => <span className={`status-text ${item.status}`}>{item.status === 'active' ? '启用中' : '已停用'}</span> },
         ...productQrPurposes.map(purpose => ({ key: purpose.key, label: purpose.label, width:130, minWidth:112, align:'center' as const, render: (item: ProductView) => {
+          if(qrWorkspace) return qrWorkspace.purposeCell(item,purpose.key,()=>setProductExpanded(item.id,true));
           const records = qrCodes.filter(code => {
             const linked = code as ProductQrCodeView & { canonicalProductId?: number };
             return (linked.canonicalProductId ?? code.productId) === item.id && code.key === purpose.key;
@@ -302,7 +355,7 @@ function ProductsWorkspace({ api, onOpenQr, active = true }: { api: PlannerApi &
           const label = state === 'unconfigured' ? '未配置' : state === 'active' ? '已启用' : '已停用';
           return <button className={`text-button product-purpose-link product-purpose-${state}`} type="button" aria-label={`${purpose.label} · ${label}`} title={records.length > 1 ? `${records.length} 条记录，点击查看全部；${records.filter(code => code.status === 'active').length} 条已启用` : `管理 ${item.model} 的${purpose.label}`} onClick={() => openQr(item, purpose)} disabled={!onOpenQr}>{label}{records.length > 1 && <small> · {records.length} 条</small>}</button>;
         }})),
-        { key: 'actions', label: '操作', width:100, minWidth:100, align:'center', locked:'end', render: item => <button className="text-button" aria-label={`编辑 ${item.model}`} onClick={event => openEdit(item, event.currentTarget)} type="button">编辑</button> },
+        { key: 'actions', label: '操作', width:qrWorkspace?154:100, minWidth:qrWorkspace?142:100, align:'center', locked:'end', render: item => <div className="row-actions"><button className="text-button" aria-label={`编辑 ${item.model}`} onClick={event => openEdit(item, event.currentTarget)} type="button">编辑</button>{qrWorkspace && <button type="button" className="text-button" disabled={!qrWorkspace.canAdd(item)} onClick={()=>qrWorkspace.add(item)}>新增用途</button>}</div> },
       ]} /></>}
     {editorDrawer}
   </section>;

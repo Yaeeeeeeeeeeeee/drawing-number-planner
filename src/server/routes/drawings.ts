@@ -21,6 +21,7 @@ const querySchema = z.object({
   colorId: z.coerce.number().int().positive().optional(),
   productId: z.coerce.number().int().positive().optional(),
   usageBatchId: z.coerce.number().int().positive().optional(),
+  batchStatus: z.enum(['current', 'historical']).optional(),
   associationState: z.enum(['pending', 'unassociated']).optional(),
   materialBatchId: z.coerce.number().int().positive().optional(),
   status: z.enum(['reserved', 'active', 'voided', 'inactive', 'historical']).optional(),
