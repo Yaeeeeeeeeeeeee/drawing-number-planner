@@ -42,7 +42,7 @@ test('shows every scanned file directly and preserves selection on filtering',as
   await last.check();
   const openTree=page.getByRole('button',{name:'产品／批次导航',exact:true});
   if(await openTree.isVisible()) await openTree.click();
-  await page.getByRole('button',{name:'待关联产品'}).click();await expect(page.getByText('已选 1 条',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'待关联产品'}).click();await expect(page.getByText('已选 1 条',{exact:true})).toBeVisible();
   expect(db.prepare('select * from pdf_files order by id').all()).toEqual(before);paths.forEach(path=>expect(readFileSync(path)).toEqual(bytes));
  }finally{await vite.close();await server.close();db.close();rmSync(data,{recursive:true,force:true});}
 });

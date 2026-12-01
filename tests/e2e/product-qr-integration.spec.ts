@@ -13,7 +13,7 @@ test('manages QR purposes and details inside the product archive', async ({page}
     const productSizeId=dictionary.create({type:'product_size',code:'9771',name:'QR Size'}).id;
     const product=new ProductService(db).create({brandId,productSizeId,sku:'QR-ARCHIVE',model:'QR-MODEL',productCategory:'冰柜'});
     const purpose=db.prepare("select id from qr_purposes where key='user_manual'").get() as {id:number};
-    new QrService(db).create({productId:product.id,purposeId:purpose.id,name:'说明书验收',targetUrl:'https://qrs.ly/product-test'});
+    new QrService(db).create({productId:product.id,purposeId:purpose.id,name:'说明书验收',status:'inactive',targetUrl:'https://qrs.ly/product-test'});
   } finally {db.close();}
   await page.setViewportSize({width:1440,height:900});
   await page.goto('/');
