@@ -2,7 +2,21 @@
 
 用于包材图号规划、产品档案、BOM、PDF 文件整理、二维码和外发资料打包的 Windows 桌面工具。所有业务数据保存在用户选择的本地数据目录。
 
-## 当前版本 v1.6.1 · 本地服务启动修复
+## 图号规划器 V1.7 正式版
+
+程序版本 `1.7.0`，数据库 Schema `27`。Windows 自动化安装与业务回归已通过，**待用户验收**。
+
+- [直接下载 Windows x64 安装程序](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-validation-e49a232/DrawingNumberPlanner-1.7.0-Windows-x64-Setup.exe)
+- [SHA256 校验文件](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-validation-e49a232/SHA256SUMS.txt)
+- [V1.7 版本变更](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/4b456a88be9e017216da4adf8f526a37189cda9c/docs/release-1.7.0.md) · [开发与验收报告](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/4b456a88be9e017216da4adf8f526a37189cda9c/docs/v1.7.0-development-and-acceptance.md) · [Windows 验证记录](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/actions/runs/46671782076)
+
+V1.7 在 PDF 文件中心保存全局产品排序，图号规划、产品档案和图号库共用。产品档案整合二维码用途、文件操作和右侧抽屉，并优化人工确认区的窄窗口布局。Q-07 采用手动备份，可通过「应用 → 备份当前数据库…」选择保存目录。
+
+## 历史版本
+
+- [V1.6.2 发行记录](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.6.2)
+
+### V1.6.1 本地服务启动修复
 
 - [下载 Windows 中文安装包](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.6.1/DrawingNumberPlanner-1.6.1-Windows-x64-Setup.exe)
 - [版本说明、校验文件及运行报告](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.6.1)
@@ -15,7 +29,7 @@
 
 Windows 10 1809 及以上、x64；中文向导支持自定义路径，包括桌面下的中文文件夹。选择桌面根目录时安装至其中独立的 `DrawingNumberPlanner` 文件夹。安装目录只存程序，安装包不包含示例业务数据库或 PDF。
 
-## 本轮增量修复
+#### V1.6.1 修复记录
 
 修复大数据库初始化被15秒统一限额中断，以及停止期间再次启动的进程竞态。现在分阶段等待并保留总时限，就绪前验证实际HTTP健康；失败提示显示阶段、数据库路径及日志位置。不会自动切换、重建或合并数据库。Windows安装版约1GB测试首次启动29.3秒、重启3.4秒，完整1981项、浏览器18项及原生安装/升级验证通过。详见[v1.6.1说明](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/f2df505d6406beae213b804dd871224584868eef/docs/release-1.6.1.md)及[验证记录](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/f2df505d6406beae213b804dd871224584868eef/docs/startup-repair-verification-20261110.md)。
 
@@ -49,13 +63,12 @@ Schema25为增量升级，保留旧业务记录和备份，不改占号/BOM/历�
 | 日常工作 | 制图任务 | 从已占号项目制作PDF、监听人工文件、确认检查、统一归档和历史记录 |
 | 日常工作 | BOM 管理 | 当前关系、历史记录、差异和受保护的附件 |
 | 日常工作 | 外发资料 | 选择批次、核对范围和文件、生成 ZIP、邮件草稿及历史快照 |
-| 产品明细 | 产品档案 | SKU、型号、品牌、类别和用途入口；使用真实内部 ID 区分记录 |
+| 产品明细 | 产品档案 | SKU、型号、品牌、类别和二维码用途。支持二维码校验、关联、更换或解除 PDF，以及网址打开和复制 |
 | 产品明细 | 图号库 | 产品/编码主类别导航、颜色和来源、状态切换、关联诊断及纠正 |
-| 产品明细 | 二维码管理 | 产品用途展开，手动校验、关联、更换或解除 PDF，网址打开和复制 |
 | 数据来源 | PDF 文件中心 | 扫描索引、产品/批次导航、人工归纳、排除/恢复和安全移除记录 |
 | 数据来源 | 包材模板 | AIT原件、图号映射、尺寸匹配规则和项目生成配置 |
 | 数据来源 | 编码字典 | 维护实际编码名称及停用、受保护删除 |
-| 数据来源 | 迁移检查 | 编码字典及邮件模板 Excel 识别、编辑预览和备份后的确认导入 |
+| 数据来源 | 迁移检查 | 编码字典及邮件模板 Excel 识别、编辑预览和确认导入 |
 
 表格总宽度跟随可用窗口，拖动在列间重新分配宽度；支持表头换序及恢复默认布局；设置只保存在本机，不修改业务数据。产品、图号、PDF 和二维码长列表使用分块或虚拟滚动。
 
@@ -74,7 +87,7 @@ Schema25为增量升级，保留旧业务记录和备份，不改占号/BOM/历�
 
 ## 数据安全与升级
 
-每次安装或升级后首次启动先选择旧库或新库，日常重启沿用选择。新库自动创建在独立目录，无需选择文件，原库保留。升级前关闭旧程序并备份完整数据目录，再选择原 `planner.db`，核对资料根目录及外发输出目录。本版迁移到 Schema25：升级前创建并校验备份，失败回滚事务；不会重新初始化旧库。
+每次安装或升级后首次启动先选择旧库或新库，日常重启沿用选择。新库自动创建在独立目录，无需选择文件，原库保留。升级前关闭旧程序并备份完整数据目录，再选择原 `planner.db`，核对资料根目录及外发输出目录。V1.7 将旧库按事务升级到 Schema 27，失败时回滚事务。数据库备份由用户手动执行，回退时使用升级前手动保存的副本。
 
 移除 PDF 记录或删除内部空批次不会删除原始文件及磁盘文件夹。已用图号、BOM、产品归并及外发历史的引用继续受保护。普通取消占号继续执行原资格检查。新增的「强制取消占号并删除图号」是独立危险操作：显示真实影响后确认，释放当前占用但保留原身份、历史快照和审计；原 PDF 不删除，重扫旧同号文件不会自动关联到重新占用的号码。用户正式数据库及实际显示器 DPI 仍应在本地核对。
 
@@ -82,7 +95,7 @@ Schema25为增量升级，保留旧业务记录和备份，不改占号/BOM/历�
 
 ```sh
 git fetch --tags
-git switch --detach v1.6.0
+git switch --detach e49a2322a811b3076b705746944ae3fa8750fa37
 pnpm install
 pnpm typecheck
 pnpm test
