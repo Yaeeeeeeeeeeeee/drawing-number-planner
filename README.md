@@ -4,11 +4,11 @@
 
 ## 图号规划器 V1.7 正式版
 
-程序版本 `1.7.0`，数据库 Schema `27`。Windows 自动化安装与业务回归已通过，**待用户验收**。
+程序版本 `1.7.0`，数据库 Schema `27`。Windows 自动化安装与业务回归已通过，**已于 2026-12-01 通过用户验收**。
 
 - [直接下载 Windows x64 安装程序](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-validation-e49a232/DrawingNumberPlanner-1.7.0-Windows-x64-Setup.exe)
 - [SHA256 校验文件](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-validation-e49a232/SHA256SUMS.txt)
-- [V1.7 版本变更](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/4b456a88be9e017216da4adf8f526a37189cda9c/docs/release-1.7.0.md) · [开发与验收报告](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/4b456a88be9e017216da4adf8f526a37189cda9c/docs/v1.7.0-development-and-acceptance.md) · [Windows 验证记录](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/actions/runs/46671782076)
+- [V1.7 版本变更](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/edd3df8396611ddd4e239e8573322884355b711e/docs/release-1.7.0.md) · [开发与验收报告](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/edd3df8396611ddd4e239e8573322884355b711e/docs/v1.7.0-development-and-acceptance.md) · [Windows 验证记录](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/actions/runs/46671782076)
 
 V1.7 在 PDF 文件中心保存全局产品排序，图号规划、产品档案和图号库共用。产品档案整合二维码用途、文件操作和右侧抽屉，并优化人工确认区的窄窗口布局。Q-07 采用手动备份，可通过「应用 → 备份当前数据库…」选择保存目录。
 
