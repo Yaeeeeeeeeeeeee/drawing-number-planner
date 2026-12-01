@@ -4,7 +4,7 @@
 
 ## V1.7 正式版
 
-应用版本号为 `1.7.0`，数据库为 Schema 27。Windows 自动化安装与业务回归已通过，待用户验收。见 [V1.7 版本变更](docs/release-1.7.0.md)及[开发与验收报告](docs/v1.7.0-development-and-acceptance.md)。
+应用版本号为 `1.7.0`，数据库为 Schema 27。Windows 自动化安装与业务回归已通过，已于 2026-12-01 通过用户验收。见 [V1.7 版本变更](docs/release-1.7.0.md)及[开发与验收报告](docs/v1.7.0-development-and-acceptance.md)。
 
 [下载 V1.7 Windows 安装程序和 SHA256](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-validation-e49a232)。
 
