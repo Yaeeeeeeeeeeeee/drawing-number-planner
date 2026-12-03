@@ -67,6 +67,57 @@ it('derives lifecycle from real closed directories, including an observed empty 
     expect(lifecycle.read('planned',id).events.map(e=>e.kind)).toEqual(['baseline','cancelled','restored']);
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
     expect(readFileSync(original,'utf8')).toBe('%PDF 生命周期夹具');
+    const secondProject=d.create({type:'project_item',code:'02',name:'独立物料',parentId:main}).id;
+    const secondRow={...row,clientId:'second',projectItemId:secondProject};
+    const secondRequest={productId:p.id,appearanceVersionId,rows:[secondRow]};
+    const secondCode=plan.preview(secondRequest).rows[0].fullCode;
+    const [second]=plan.reserve({...secondRequest,rows:[{...secondRow,expectedFullCode:secondCode}]});
+    const sourceDir=join(root,'冰柜','DEMOSKU-MODEL','02.未转曲源文件');
+    mkdirSync(sourceDir);
+    writeFileSync(join(sourceDir,`${secondCode}-独立物料.pdf`),'%PDF 源文件');
+    await service.scan();
+    expect(lifecycle.read('planned',second.id).events).toEqual([]);
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('reserved');
+
+    const mixed=join(base,'04.20260404');
+    mkdirSync(mixed);
+    for(let index=0;index<501;index++){
+      writeFileSync(join(mixed,`${secondCode}-独立物料-${index}（转曲）.pdf`),'%PDF 可核实定稿');
+    }
+    const unresolved=join(mixed,'归属未知（转曲）.pdf');
+    writeFileSync(unresolved,'%PDF 无有效图号归属');
+    const beforeInterrupted = lifecycle.read('planned',id);
+    const blocked = new FileService(new FileRepository(db),settings,async () => {
+      throw Object.assign(new Error('不能读取 03 批次目录'), { code:'EACCES' });
+    });
+    await expect(blocked.scan()).rejects.toThrow();
+    const controller = new AbortController();
+    await expect(service.scan({id:'cancel-03',signal:controller.signal,
+      report: progress => { if(progress.phase==='reading')controller.abort(); },
+      throwIfCancelled: () => controller.signal.throwIfAborted(),
+      beginFinalizing: () => { throw new Error('不得进入提交'); },
+    })).rejects.toMatchObject({code:'SCAN_CANCELLED'});
+    expect(lifecycle.read('planned',id)).toEqual(beforeInterrupted);
+    expect(lifecycle.read('planned',second.id).events).toEqual([]);
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('reserved');
+    await service.scan();
+    expect(lifecycle.read('planned',second.id).events.map(event=>event.kind)).toEqual(['appeared']);
+    expect(lifecycle.read('planned',second.id).state).toBe('pending');
+    expect(lifecycle.read('planned',id).state).toBe('pending');
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('active');
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
+    expect(db.prepare("select json_type(snapshot) from drawing_lifecycle_batches order by batch_id desc limit 1").pluck().get()).toBe('object');
+    expect(db.prepare('select batch_id from drawing_lifecycle_heads').pluck().get()).not.toBe(lifecycle.read('planned',second.id).events[0].batchId);
+
+    db.prepare("update drawing_numbers set status='voided' where id=?").run(second.id);
+    await service.scan();
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('voided');
+    expect(lifecycle.read('planned',second.id).events).toHaveLength(1);
+    writeFileSync(unresolved,'%PDF 已处理批次的文件发生改变');
+    await service.scan();
+    expect(lifecycle.read('planned',second.id).latest?.reason).toBe('已处理批次的文件清单发生变化');
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
+
     const archived=join(dir,'archived-fixture');
     renameSync(base,archived);
     await service.scan();

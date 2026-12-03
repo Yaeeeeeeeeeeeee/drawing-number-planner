@@ -53,6 +53,7 @@ export function reconcileDrawingLifecycleScan(
 
   const fileGroups = new Map<string, IndexedFile[]>();
   const blocked = new Set<string>();
+  const uncertain = new Set<string>();
   const files = db.prepare(`select relative_path as path,content_sha256 as hash,match_status as match,
     conversion_type as conversion,management_state as management,drawing_id as planned,historical_drawing_id as historical
     from pdf_files where last_seen_scan_run_id=? and is_present=1 order by path_key`).all(scanId) as IndexedFile[];
@@ -90,12 +91,12 @@ export function reconcileDrawingLifecycleScan(
     const rows = fileGroups.get(path) ?? [];
     for (const row of rows) {
       if (row.management === 'ignored' || row.conversion === 'source') continue;
-      const record = row.match === 'matched' && row.hash && row.management === 'included'
+      const record = row.conversion === 'outlined' && row.match === 'matched' && row.hash && row.management === 'included'
         && (row.planned !== null) !== (row.historical !== null)
         ? drawings.get(row.planned ?? -row.historical!) : undefined;
       if (!record || record.deletedAt || record.productId !== productId
         || record.appearanceVersionId == null || record.mainCategoryId == null || record.projectItemId == null) {
-        blocked.add(directory);
+        uncertain.add(directory);
         continue;
       }
       members.push({origin:record.origin,id:Math.abs(record.id),productId,
@@ -104,13 +105,14 @@ export function reconcileDrawingLifecycleScan(
     }
     const {id} = identity.get(workspace,path) as {id:number};
     sequence.push({id,name:batch.name, sequenceNumber:batch.sequenceNumber,businessDate:batch.businessDate,drawings:members,
+      contentFingerprint:createHash('sha256').update(JSON.stringify(rows.map(({path,hash}) => [path,hash]))).digest('hex'),
       fingerprint:createHash('sha256').update(JSON.stringify([rows,members])).digest('hex')});
   }
   for (const [directory, sequence] of batches) {
     if (blocked.has(directory)) {
       lifecycle.flagScope(workspace,directory,'批次识别或图号、产品及外观归属待确认',time);
     } else {
-      lifecycle.observe(workspace,directory,sequence,time);
+      lifecycle.observe(workspace,directory,sequence,time, { complete: !uncertain.has(directory) });
     }
   }
   for (const directory of observedProducts) {

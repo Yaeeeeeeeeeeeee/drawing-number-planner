@@ -1,5 +1,6 @@
-import { DrawingLifecycleStore } from '../../src/core/drawings/drawing-lifecycle-store';
-import { pdfWorkspaceKey } from '../../src/core/files/pdf-management';
+import { FileService } from '../../src/core/files/file-service';
+import { FileRepository } from '../../src/core/files/file-repository';
+import { WorkspaceSettingsStore } from '../../src/core/files/workspace-settings';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -54,11 +55,15 @@ test('new reservations display as pending across app reopen and change only on e
     const baselineDrawing = plan.reserve({
       ...seed, rows: [{ ...seed.rows[0], expectedFullCode: plan.preview(seed).rows[0].fullCode }],
     })[0];
-    const lifecycleDrawing = { id: baselineDrawing.id, origin: 'planned' as const, productId: product.id,
-      appearanceVersionId: version.id, mainCategoryId: main.id, projectItemId: manual.id, colorCode: '0' };
-    const lifecycle = new DrawingLifecycleStore(db);
-    const batch = { id: 1, name: '01.20261101', businessDate: '2026-11-01', sequenceNumber: 1, fingerprint: 'fixture', drawings: [lifecycleDrawing] };
-    lifecycle.observe(pdfWorkspaceKey(workspace), 'fixture', [batch], '2026-12-03T10:00:00.000Z');
+    const scanner = new FileService(new FileRepository(db), new WorkspaceSettingsStore(join(dataDir, 'settings.json')));
+    const changes = join(workspace, '洗碗机', 'FIXT40-T40', '03.量产后的变更文件（已量产的产品看最新日期）');
+    function addBatch(name: string, ...codes: string[]) {
+      const folder = join(changes, name);
+      mkdirSync(folder, { recursive: true });
+      for (const code of codes) writeFileSync(join(folder, `${code}-说明书（转曲）.pdf`), '%PDF 测试定稿');
+    }
+    addBatch('01.20261101', baselineDrawing.fullCode);
+    await scanner.scan();
     const firstHistory = '02.0101.010.0401007', stoppedHistory = '02.0101.010.0401008', deletedHistory = '02.0101.010.0401009';
     const history = db.prepare(`insert into historical_drawing_numbers
       (full_code,brand_code,product_size_code,appearance_code,color_code,main_category_code,project_item_code,
@@ -213,6 +218,33 @@ test('new reservations display as pending across app reopen and change only on e
         before, after: identityRows(), protectedTables: Object.keys(initialProtected), protectedRowsUnchanged: true,
         schemaUnchanged: true, reopenedWithNewClientAndService: true,
       }, null, 2));
+
+      const replacement = plan.reserve({
+        ...seed, rows: [{ ...seed.rows[0], expectedFullCode: plan.preview(seed).rows[0].fullCode }],
+      })[0];
+      async function capture(code: string, state: string, screenshot: string, event?: string) {
+        await reopened.reload();
+        await navigate(reopened, '图号库');
+        await reopened.getByRole('button', { name: code, exact: true }).click();
+        await expect(panel(reopened).locator('.drawing-version-badge')).toHaveText(state);
+        if (event) await expect(panel(reopened).getByText(event, { exact: false }).first()).toBeVisible();
+        await panel(reopened).getByRole('heading', { name:'03 批次使用记录' }).scrollIntoViewIfNeeded();
+        await reopened.screenshot({ path: join(output,screenshot) });
+      }
+      addBatch('02.20261102', replacement.fullCode);
+      await scanner.scan();
+      await capture(baselineDrawing.fullCode, '已被替代', 'lifecycle-replaced.png', replacement.fullCode);
+      addBatch('03.20261103', baselineDrawing.fullCode);
+      await scanner.scan();
+      await capture(baselineDrawing.fullCode, '当前使用', 'lifecycle-reused.png', '重新投入使用');
+      await capture(replacement.fullCode, '已被替代', 'lifecycle-chain.png', baselineDrawing.fullCode);
+      addBatch('04.20261104');
+      await scanner.scan();
+      await capture(baselineDrawing.fullCode, '已取消使用', 'lifecycle-cancelled.png');
+      addBatch('05.20261105', '未知图号');
+      await scanner.scan();
+      await reopened.setViewportSize({ width: 900, height: 760 });
+      await capture(baselineDrawing.fullCode, '待确认', 'lifecycle-pending-narrow.png', '批次快照异常');
     } finally { await reopened.close(); }
   } finally {
     await controller.stop();

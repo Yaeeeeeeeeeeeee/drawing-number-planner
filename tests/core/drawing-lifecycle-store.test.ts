@@ -99,3 +99,33 @@ it('keeps the head and business state when new batches tie at the highest sequen
   expect(service.read('planned',2).latest?.reason).toBe('无法确定批次业务顺序');
   expect(status(2)).toBe('reserved');
 });
+
+it('does not use positive evidence before a baseline or when batch order conflicts', () => {
+  const service = new DrawingLifecycleStore(db);
+  const old = batch(1,[1]);
+  const next = batch(2,[2]);
+  service.observe('workspace','product',[old,next],clock,{complete:false});
+  expect(status(2)).toBe('reserved');
+  service.observe('workspace','product',[old],clock);
+  service.observe('workspace','product',[old,next,{...batch(3,[]),sequenceNumber:2}],clock,{complete:false});
+  expect(status(1)).toBe('active');
+  expect(status(2)).toBe('reserved');
+  expect(service.read('planned',2).events).toEqual([]);
+});
+
+it('preserves a manual stop when an already used positive observation becomes a complete batch', () => {
+  const service = new DrawingLifecycleStore(db);
+  const old = batch(1,[1]);
+  const next = batch(2,[2]);
+  service.observe('workspace','product',[old],clock);
+  service.observe('workspace','product',[old,next],clock,{complete:false});
+  expect(status(2)).toBe('active');
+  expect(status(1)).toBe('active');
+  db.prepare("update drawing_numbers set status='voided' where id=2").run();
+  service.recordManualStatus('workspace','planned',2,'active','voided',clock);
+  service.observe('workspace','product',[old,next],clock);
+  expect(status(2)).toBe('voided');
+  expect(service.read('planned',1).state).toBe('replaced');
+  expect(service.read('planned',2).state).toBe('current');
+  expect(service.read('planned',2).events.map(event=>event.kind)).toEqual(['appeared']);
+});

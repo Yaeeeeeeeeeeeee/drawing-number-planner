@@ -5,6 +5,7 @@ import { compareClosedBatches, type BatchDrawing } from './drawing-lifecycle-com
 export interface VerifiedDrawingBatch extends BusinessOrderedBatch {
   name: string;
   fingerprint: string;
+  contentFingerprint?: string;
   drawings: BatchDrawing[];
 }
 
@@ -33,18 +34,23 @@ interface LifecycleEvent {
 export class DrawingLifecycleStore {
   constructor(private readonly db: PlannerDatabase) {}
 
-  /** The caller supplies a complete observation of this scope from a successful scan. */
-  observe(workspace: string, scope: string, batches: readonly VerifiedDrawingBatch[], time: string): void {
+  /** The caller supplies observations from a successful traversal. Incomplete attribution only supports positive evidence. */
+  observe(workspace: string, scope: string, batches: readonly VerifiedDrawingBatch[], time: string, evidence = { complete: true }): void {
     this.db.transaction(() => {
       const head = this.db.prepare('select batch_id as id, reason from drawing_lifecycle_heads where workspace=? and scope=?')
         .get(workspace, scope) as { id: number; reason: string | null } | undefined;
       const setHead = this.db.prepare(`insert into drawing_lifecycle_heads values (?,?,?,?)
         on conflict(workspace,scope) do update set batch_id=excluded.batch_id, reason=excluded.reason`);
-      const stored = this.db.prepare('select batch_id as id, fingerprint from drawing_lifecycle_batches where workspace=? and scope=?')
-        .all(workspace, scope) as {id: number; fingerprint: string}[];
+      const snapshots = this.db.prepare(`select batch_id as id, fingerprint, json_type(snapshot)='object' as partial
+        from drawing_lifecycle_batches where workspace=? and scope=?`)
+        .all(workspace, scope) as {id: number; fingerprint: string; partial: number}[];
+      const stored = snapshots.filter(saved => !saved.partial);
       const observed = new Map(batches.map(batch => [batch.id, batch]));
       if (head?.reason === '已处理批次的文件清单发生变化' ||
-        stored.some(saved => observed.get(saved.id)?.fingerprint !== saved.fingerprint)) {
+        snapshots.some(saved => {
+          const batch = observed.get(saved.id);
+          return (saved.partial ? batch?.contentFingerprint ?? batch?.fingerprint : batch?.fingerprint) !== saved.fingerprint;
+        })) {
         this.flagScope(workspace, scope, '已处理批次的文件清单发生变化', time);
         return;
       }
@@ -55,7 +61,9 @@ export class DrawingLifecycleStore {
       }
       if (observed.size !== batches.length) throw new Error('批次快照包含重复批次');
       const latest = observed.get(selected.batchId)!;
-      const save = this.db.prepare('insert into drawing_lifecycle_batches values (?,?,?,?,?)');
+      const save = this.db.prepare(`insert into drawing_lifecycle_batches values (?,?,?,?,?)
+        on conflict(workspace,scope,batch_id) do update set fingerprint=excluded.fingerprint,snapshot=excluded.snapshot
+        where json_type(drawing_lifecycle_batches.snapshot)='object'`);
       const add = this.db.prepare(`insert into drawing_lifecycle_events
         (workspace,scope,origin,record_id,kind,batch_id,batch_name,sequence_number,business_date,recorded_at,replacement_origin,replacement_id)
         values (?,?,?,?,?,?,?,?,?,?,?,?) on conflict do nothing`);
@@ -77,6 +85,32 @@ export class DrawingLifecycleStore {
       const newBatches = head ? unseen.filter(batch => rank(batch) > rank(oldHead)) : [];
       if (newBatches.some((batch,index) => index > 0 && rank(batch) === rank(newBatches[index-1]))) {
         this.flagScope(workspace, scope, '后续批次的顺序不唯一', time);
+        return;
+      }
+
+      const alreadyAppeared = this.db.prepare(`select 1 from drawing_lifecycle_events
+        where workspace=? and scope=? and origin=? and record_id=? and kind='appeared' and batch_id=?`);
+      const activate = (drawing: BatchDrawing, batch: VerifiedDrawingBatch) =>
+        Boolean(alreadyAppeared.get(workspace,scope,drawing.origin,drawing.id,batch.id)) || this.writeStatus(drawing, true);
+
+      if (!evidence.complete) {
+        if (!head) return;
+        this.flagScope(workspace, scope, '批次识别或图号、产品及外观归属待确认', time);
+        if (newBatches.at(-1)?.id !== latest.id) return;
+        const previousIdentities = new Set(batches.filter(batch => batch.id !== latest.id)
+          .flatMap(batch => batch.drawings.map(drawing => `${drawing.origin}:${drawing.id}`)));
+        const seen = this.db.prepare(`select 1 from drawing_lifecycle_events
+          where workspace=? and scope=? and origin=? and record_id=? limit 1`);
+        for (const change of compareClosedBatches(oldHead.drawings, latest.drawings)) {
+          if (change.kind !== 'appeared' && change.kind !== 'replaced') continue;
+          const drawing = change.current;
+          if (previousIdentities.has(`${drawing.origin}:${drawing.id}`)
+            || seen.get(workspace,scope,drawing.origin,drawing.id)) continue;
+          if (activate(drawing, latest)) {
+            save.run(workspace,scope,latest.id,latest.contentFingerprint ?? latest.fingerprint,JSON.stringify({ partial: true }));
+            event(drawing, 'appeared', latest);
+          }
+        }
         return;
       }
 
@@ -110,7 +144,7 @@ export class DrawingLifecycleStore {
               if (this.writeStatus(change.previous, false)) event(change.previous, 'cancelled', batch);
               break;
             case 'replaced':
-              if (this.writeStatus(change.current, true)) {
+              if (activate(change.current, batch)) {
                 event(change.previous, 'replaced', batch, change.current);
                 event(change.current, this.hasEarlierUse(workspace, scope, change.current) ? 'restored' : 'appeared', batch);
               } else {
@@ -118,7 +152,7 @@ export class DrawingLifecycleStore {
               }
               break;
             case 'appeared':
-              if (this.writeStatus(change.current, true)) {
+              if (activate(change.current, batch)) {
                 event(change.current, this.hasEarlierUse(workspace, scope, change.current) ? 'restored' : 'appeared', batch);
               }
               break;
