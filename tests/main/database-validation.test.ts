@@ -26,7 +26,7 @@ it('rehearses a genuine v15 ledger without changing bytes, then upgrades without
   expect(readdirSync(root)).not.toContain('backups');
   const upgraded = new Database(file, {readonly:true});
   try {
-    expect(upgraded.prepare('SELECT max(version) AS v FROM schema_migrations').get()).toEqual({v:27});
+    expect(upgraded.prepare('SELECT max(version) AS v FROM schema_migrations').get()).toEqual({v:28});
     expect(upgraded.pragma('foreign_key_check')).toEqual([]);
   } finally { upgraded.close(); }
 });
@@ -64,7 +64,7 @@ it.each(['unique', 'partial-predicate', 'foreign-key', 'trigger'])('rejects miss
   expect(readFileSync(file).equals(bytes)).toBe(true);
 });
 
-it('accepts schema 27 and rejects a future schema 28 without changing the selected database',()=>{
+it('accepts schema 28 and rejects a future schema 29 without changing the selected database',()=>{
   const {file}=fixture(),original=readFileSync(file);validateProductionDatabase(file);expect(readFileSync(file).equals(original)).toBe(true);
-  const db=new Database(file);db.prepare('insert into schema_migrations values(28,?)').run('future');db.close();const future=readFileSync(file);expect(()=>validateProductionDatabase(file)).toThrow(/28.*最高27/);expect(readFileSync(file).equals(future)).toBe(true);
+  const db=new Database(file);db.prepare('insert into schema_migrations values(29,?)').run('future');db.close();const future=readFileSync(file);expect(()=>validateProductionDatabase(file)).toThrow(/29.*最高28/);expect(readFileSync(file).equals(future)).toBe(true);
 });

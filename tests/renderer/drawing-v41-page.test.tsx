@@ -20,7 +20,7 @@ it.each(['planned','historical'] as const)('switches %s business state both ways
  const update=(status:string)=>async()=>{current={...current,status};return current;};
  const api={listDictionaries:vi.fn().mockResolvedValue([]),searchDrawings:vi.fn().mockImplementation(async()=>({items:[current],total:1})),getDrawing:vi.fn().mockImplementation(async()=>current),activateDrawing:vi.fn(update('active')),voidDrawing:vi.fn(update('voided')),activateHistoricalDrawing:vi.fn(update('active')),deactivateHistoricalDrawing:vi.fn(update('inactive'))};
  vi.spyOn(window,'confirm').mockReturnValue(true);render(<DrawingLibraryPage api={api as never}/>);fireEvent.click(await screen.findByRole('button',{name:record.fullCode}));
- const selector=await screen.findByRole('combobox',{name:'图号业务状态'});expect(within(selector).getAllByRole('option').map(o=>o.textContent)).toEqual(['使用中','已停用']);
+ const selector=await screen.findByRole('combobox',{name:'图号业务状态'});expect(within(selector).getAllByRole('option').map(o=>o.textContent)).toEqual(['已启用','已停用']);
  fireEvent.change(selector,{target:{value:'inactive'}});await waitFor(()=>expect(selector).toHaveValue('inactive'));expect(current.status).toBe(origin==='planned'?'voided':'inactive');
  fireEvent.change(selector,{target:{value:'active'}});await waitFor(()=>expect(selector).toHaveValue('active'));expect(current.status).toBe('active');expect(current.fullCode).toBe(record.fullCode);
  fireEvent.click(screen.getByRole('button',{name:'关闭图号详情'}));fireEvent.click(screen.getByRole('button',{name:record.fullCode}));await waitFor(()=>expect(screen.getByRole('combobox',{name:'图号业务状态'})).toHaveValue('active'));

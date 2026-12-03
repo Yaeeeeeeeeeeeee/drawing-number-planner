@@ -842,7 +842,7 @@ it('uses four compact groups and corrects product ownership without independent 
   render(<DrawingLibraryPage api={api as never}/>);
   fireEvent.click(await screen.findByRole('button',{name:record.fullCode}));
   const panel = await screen.findByRole('complementary',{name:'图号详情'});
-  for(const name of ['01 基础信息','02 文件信息','03 BOM关联','04 状态与操作']) expect(within(panel).getByRole('heading',{name})).toBeInTheDocument();
+  for(const name of ['01 基础信息','02 文件信息','03 批次使用记录','04 BOM关联','05 状态与操作']) expect(within(panel).getByRole('heading',{name})).toBeInTheDocument();
   expect(within(panel).queryByText(/关联修正记录/)).not.toBeInTheDocument();
   expect(within(panel).queryByText('外观版本')).not.toBeInTheDocument();
   fireEvent.click(within(panel).getByRole('button',{name:'改变产品所属'}));
@@ -888,7 +888,7 @@ it.each(['active','inactive'])('shows four compact groups and an actionable rele
  const api={listDictionaries:vi.fn().mockResolvedValue([]),searchDrawings:vi.fn().mockResolvedValue({items:[record],total:1}),getDrawing:vi.fn().mockResolvedValue(record),getDrawingDeletionPreview:vi.fn().mockResolvedValue({origin:'historical',fullCode:record.fullCode,deletable:true,blockers:[],references:{},releaseEligible:false,releaseBlockers:[{kind:'historical_occupation',message:'该图号存在历史扫描占用记录，无法释放号码'}]})};
  render(<DrawingLibraryPage api={api as never}/>);fireEvent.click(await screen.findByRole('button',{name:record.fullCode}));
  const panel=await screen.findByRole('complementary',{name:'图号详情'});
- for(const name of ['01 基础信息','02 文件信息','03 BOM关联','04 状态与操作'])expect(within(panel).getByRole('heading',{name})).toBeInTheDocument();
+ for(const name of ['01 基础信息','02 文件信息','03 批次使用记录','04 BOM关联','05 状态与操作'])expect(within(panel).getByRole('heading',{name})).toBeInTheDocument();
  expect(within(panel).queryByText('关联维护')).not.toBeInTheDocument();expect(within(panel).queryByText('查看路径')).not.toBeInTheDocument();
  expect(within(panel).getByText('very-long-file.pdf')).toHaveAttribute('title','very-long-file.pdf');
  expect(within(panel).getByText('未找到对应文件索引，尚未核验磁盘')).toBeInTheDocument();
@@ -972,7 +972,7 @@ it('shows all observed batches without scope choices and links only the exact fi
  expect(within(panel).queryByLabelText('查看资料批次')).toBeNull();expect(within(panel).queryByLabelText('当前文件所属资料目录')).toBeNull();
  expect(within(panel).getByText('new.pdf')).toBeVisible();expect(within(panel).getByText('old.pdf')).toBeVisible();
  expect(within(panel).getAllByText('历史批次')).toHaveLength(2);expect(within(panel).queryByText('当前批次')).toBeNull();
- expect(within(panel).getByRole('heading',{name:'03 BOM关联'})).toBeVisible();expect(within(panel).queryByText('出现批次')).toBeNull();
+ expect(within(panel).getByRole('heading',{name:'04 BOM关联'})).toBeVisible();expect(within(panel).queryByText('出现批次')).toBeNull();
  fireEvent.click(within(panel).getByRole('button',{name:/原始型号.*2026-01-02/}));expect(onNavigateBom).toHaveBeenCalledWith({productId:3,bomVersionId:12});
  fireEvent.click(within(panel).getByRole('button',{name:'打开转曲前文件 source.pdf 的位置'}));
  await waitFor(()=>expect(showFileInFolder).toHaveBeenCalledWith({kind:'drawing-file',origin:'planned',recordId:7,relativePath:'source.pdf'}));

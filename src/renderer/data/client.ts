@@ -43,6 +43,7 @@ export interface ConfirmHistoricalProductCandidateView {
 }
 
 export interface DrawingView {
+  versionStatus?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView["state"];
   appearanceVersionId?: number | null; appearanceVersionLabel?: string | null; associationEvidence?: string[];
   id: number; origin: 'planned' | 'historical'; sku: string | null; fullCode: string; displayName: string;
   productId: number | null; model: string; productCategory: string; brandName: string;
@@ -63,6 +64,7 @@ export interface DrawingBomUsageView {
   projectItemId: number; projectItemName: string; quantity: number; usesWhiteMaterial: boolean;
 }
 export interface DrawingDetailView extends DrawingView {
+  lifecycle?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView;
   firstOccurrenceBatch?:{id:number;name:string}|null;firstBatchAmbiguous?:boolean;
   firstBom?:{id:number;productId:number;versionNumber:number;businessDate:string|null;model:string}|null;
   fileObservation?: import('../../core/files/drawing-file-observation.js').DrawingFileObservation;

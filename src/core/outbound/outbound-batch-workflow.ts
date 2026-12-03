@@ -214,7 +214,7 @@ export class OutboundBatchWorkflow {
       const needsConfirmation = unverifiedChange || isExtra || !belongs && !bomItem || !linked || conflict || differentCodeSameContent || unresolvedBaseline;
       const selectable = !!fact && file.isPresent && outlined && safeName && drawingAvailable && (!needsConfirmation || !!confirmation);
       const detail = !safeName ? '文件名与索引路径不一致或包含不安全字符' : !outlined ? '缺少转曲后文件'
-        : inspections.get(file.id)?.problem ?? (!drawingAvailable ? '关联图号已删除或作废，须在文件中心重新确认'
+        : inspections.get(file.id)?.problem ?? (!drawingAvailable ? '关联图号已删除或停用，须在文件中心重新确认'
           : conflict ? '同项目多版本或同图号内容不同' : differentCodeSameContent ? '不同图号但内容相同，请核查图号版本和业务关系'
             : unresolvedBaseline ? '对比基准文件缺失或存在多个版本，请人工核查'
               : unverifiedChange ? '本次变更缺少可靠对比基准，请人工核对并确认'
@@ -260,7 +260,7 @@ export class OutboundBatchWorkflow {
 
   private drawingAvailable(file: OutboundIndexedFile): boolean {
     if (file.drawingId !== null) return !!this.db.prepare("select 1 from drawing_numbers where id=? and deleted_at is null and status<>'voided'").get(file.drawingId);
-    if (file.historicalDrawingId !== null) return !!this.db.prepare('select 1 from historical_drawing_numbers where id=? and deleted_at is null').get(file.historicalDrawingId);
+    if (file.historicalDrawingId !== null) return !!this.db.prepare("select 1 from historical_drawing_numbers where id=? and deleted_at is null and status<>'inactive'").get(file.historicalDrawingId);
     return true; // Unrecognized indexed PDFs require explicit hash-bound manual confirmation.
   }
 

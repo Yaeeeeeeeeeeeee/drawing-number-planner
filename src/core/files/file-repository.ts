@@ -1,3 +1,4 @@
+import { reconcileDrawingLifecycleScan } from '../drawings/drawing-lifecycle-scan.js';
 import { isSourcePdfPath } from './directory-policy.js';
 import { materialDirectoryScopeSql } from './material-directory-sql.js';
 import { pdfDirectoryProductSql } from './pdf-product-context.js';
@@ -158,7 +159,7 @@ export class FileRepository {
   scanChanges(id: number): FileScanChangesView | null { return this.history.changes(id); }
 
   replaceScan(records: FileScanRecord[], historicalCodes: HistoricalDrawingScanRecord[], scannedAt: string,
-    qrRecords?: QrFileScanRecord[], workspaceKey?: string, scope: FileScanScope = { kind: 'workspace' }): {
+    qrRecords?: QrFileScanRecord[], workspaceKey?: string, scope: FileScanScope = { kind: 'workspace' }, observedDirectories?: readonly string[]): {
     missing: number; historicalRegistered: number; scan: FileScanRunView;
   } {
     const directories = scope.kind === 'products' ? normalizeProductDirectories(scope.productDirectories) : undefined;
@@ -419,6 +420,7 @@ export class FileRepository {
       if (workspaceKey !== undefined) {
         this.management().reconcileMoves(workspaceKey, previous.map(file => ({...file,isPresent:file.isPresent===1})), current, differences, scannedAt, directories);
         this.management().reconcile(workspaceKey, scanRun.id);
+        if (observedDirectories) reconcileDrawingLifecycleScan(this.db, workspaceKey, observedDirectories, scanRun.id, scannedAt);
       }
       // Scope changes do not authorize index cleanup. Unobserved legacy paths
       // retain their IDs, presence and historical/manual relationships.

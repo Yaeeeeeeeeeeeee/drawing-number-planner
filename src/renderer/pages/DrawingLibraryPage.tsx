@@ -488,7 +488,7 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
     <form className="filter-bar filter-grid drawing-search-bar" onSubmit={submit}>
       <label><span>关键词</span><input aria-label="关键词" placeholder="搜索图号/部件名" value={filters.keyword} onChange={(event) => set('keyword', event.target.value)} /></label>
       {dictionarySelect('主类别', 'mainCategoryId', 'main_category')}
-      <label><span>状态</span><select aria-label="状态" value={filters.status} onChange={event => set('status',event.target.value)}><option value="">全部</option><option value="reserved">待启动</option><option value="active">使用中</option><option value="inactive">已停用</option></select></label>
+      <label><span>状态</span><select aria-label="状态" value={filters.status} onChange={event => set('status',event.target.value)}><option value="">全部</option><option value="reserved">待启动</option><option value="active">已启用</option><option value="inactive">已停用</option></select></label>
       {((options.color?.length ?? 0) > 0 || filters.colorId) && dictionarySelect('颜色', 'colorId', 'color')}
       <label><span>批次状态</span><select aria-label="批次状态" value={filters.batchStatus} onChange={event => set('batchStatus',event.target.value)}>
         <option value="">全部</option><option value="current">当前批次</option><option value="historical">历史批次</option>
@@ -526,7 +526,8 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
         ...(showOrigin ? [{ key: 'origin', label: '来源',width:100,minWidth:90,align:'center', render: (item) => <span className="drawing-origin-cell">{item.origin === 'planned' ? '正式规划' : '历史扫描'}</span> }] satisfies TableColumn<DrawingView>[] : []),
         ...(scope.productId ? [] : [{key:'product',label:'关联产品',width:120,minWidth:100,align:'center',render:item=>item.productId?item.model:'待关联'}] satisfies TableColumn<DrawingView>[]),
         {key:'color',label:'颜色',width:100,minWidth:85,align:'center',render:item=>item.colorName?.trim()||'未识别'},
-        { key: 'status', label: '图号状态',width:130,minWidth:100,align:'center', render: (item) => <DrawingStatusBadge drawing={item} /> },
+        { key: 'status', label: '业务状态',width:130,minWidth:100,align:'center', render: (item) => <DrawingStatusBadge drawing={item} /> },
+        { key:'versionStatus', insertAfter:'status', label:'版本状态', width:120,minWidth:100,align:'center', render:item=><DrawingVersionBadge state={item.versionStatus}/> },
         {key:'actions',label:'操作',width:125,minWidth:110,align:'center',locked:'end',render:item => <button className="text-button" type="button" onClick={event => {event.stopPropagation(); void openDetail(item);}}>查看 / 管理</button>},
 
       ]} />}
@@ -535,6 +536,35 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   </section>;
 }
 
+
+const versionLabels = {current:'当前使用',replaced:'已被替代',cancelled:'已取消使用',pending:'待确认'} as const;
+const lifecycleLabels = {baseline:'建立基线',continued:'继续使用',appeared:'首次投入使用',cancelled:'取消使用',restored:'重新投入使用',replaced:'被替代',pending:'待确认',historical:'历史批次补录'} as const;
+
+function DrawingVersionBadge({ state = 'pending' }: { state?: DrawingView['versionStatus'] }) {
+  return <span className="status-text drawing-version-badge" data-state={state}>{versionLabels[state]}</span>;
+}
+
+function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
+  const lifecycle = drawing.lifecycle;
+  const latest = lifecycle?.latest;
+  const state = lifecycle?.state;
+  return <section className="drawing-detail-group"><h3>03 批次使用记录</h3>
+    <dl className="drawing-business-summary">
+      <div><dt>版本状态</dt><dd><DrawingVersionBadge state={state}/></dd></div>
+      {latest && state === 'current' && <div><dt>当前有效批次</dt><dd>{latest.batchName}</dd></div>}
+      {latest && state === 'replaced' && <div><dt>替代图号及批次</dt><dd>{latest.replacementCode ?? '未记录'} · {latest.batchName}</dd></div>}
+      {latest && state === 'cancelled' && <div><dt>取消生效批次</dt><dd>{latest.batchName}</dd></div>}
+      {(!state || state === 'pending') && <div><dt>待确认原因</dt><dd>{latest?.reason ?? (latest ? '同一业务槽位存在多个候选或颜色不一致' : '尚未取得可确认的结案批次快照')}</dd></div>}
+    </dl>
+    {lifecycle?.events.length ? <ol>{lifecycle.events.map(event => <li key={`${event.batchId}:${event.kind}`}>
+      {event.batchName} · {lifecycleLabels[event.kind]}{event.replacementCode && ` · ${event.replacementCode}`}
+    </li>)}</ol> : <p className="muted-text">暂无批次使用记录</p>}
+    {!!lifecycle?.systemEvents?.length && <ul>{lifecycle.systemEvents.map(event => <li key={event.id}>
+      系统记录 · <time dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
+      {' · 人工业务状态变更为'}{drawingStatusPresentation({ status: event.newStatus as DrawingView['status'], deletedAt: null, deletionMode: null }).label}
+    </li>)}</ul>}
+  </section>;
+}
 
 function DrawingStatusBadge({ drawing }: { drawing: DrawingView }) {
   const { state, label } = drawingStatusPresentation(drawing);
@@ -586,10 +616,11 @@ function DrawingDetailPanel({associationEditor, onNavigateBom, selected, context
         <button className="secondary-button" disabled={!selectedPdfId || maintaining} onClick={() => void onAssociate('outlined')} type="button">关联为转曲后文件</button></div>
       {staged.length > 0 && <ul aria-label="待保存 PDF 关联">{staged.map(item => <li key={`${item.pdfId}-${item.type}`}>{pdfCandidates.find(file => file.id === item.pdfId)?.fileName ?? `PDF #${item.pdfId}`} · {item.type === 'source' ? '源文件' : '转曲后文件'} · 待保存</li>)}</ul>}
 </section>}</section>
-    <section className="drawing-detail-group"><h3>03 BOM关联</h3><dl className="drawing-business-summary">
+    <DrawingLifecycleTimeline drawing={selected}/>
+    <section className="drawing-detail-group"><h3>04 BOM关联</h3><dl className="drawing-business-summary">
       <div><dt>首次 BOM</dt><dd>{selected.firstBom ? <button className="text-button" type="button" disabled={!onNavigateBom||previewOnly||maintaining||!selected.firstBom.productId} onClick={()=>{if(selected.firstBom&&onNavigateBom)onNavigateBom({productId:selected.firstBom.productId,bomVersionId:selected.firstBom.id});}}>{selected.firstBom.model} · {selected.firstBom.businessDate??'未记录日期'}</button> : '未进入 BOM'}</dd></div>
     </dl></section>
-    <section className="drawing-detail-group"><h3>04 状态与操作</h3>
+    <section className="drawing-detail-group"><h3>05 状态与操作</h3>
       <label className="drawing-business-status"><span>业务状态</span><select aria-label="图号业务状态"
         disabled={!canChangeStatus} value={state} onChange={event=>{
           const target = event.target.value;
@@ -599,7 +630,7 @@ function DrawingDetailPanel({associationEditor, onNavigateBom, selected, context
         }}>
         {state !== 'active' && state !== 'inactive' && <option value={state} disabled>{label}</option>}
         {state !== 'deleted' && state !== 'historical' && state !== 'unknown' && <>
-          <option value="active">使用中</option><option value="inactive">已停用</option>
+          <option value="active">已启用</option><option value="inactive">已停用</option>
         </>}
       </select></label>{associationEditor}
     <div className="drawing-detail-toolbar">{editing ? <><button className="primary-button" disabled={maintaining} onClick={onSave} type="button">保存并返回详情</button><button className="secondary-button" disabled={maintaining} onClick={onCancelManage} type="button">取消编辑</button></> : <button className="secondary-button" disabled={previewOnly} onClick={onManage} type="button">改变产品所属</button>}{onNavigatePdf && <button className="text-button" type="button" onClick={onNavigatePdf}>查看 PDF 文件</button>}</div>    {forceReleaseAction}{<section className={`drawing-detail-section danger-zone${!selected.deletedAt && !deletionPreview ? ' danger-compact' : ''}`}>

@@ -1,3 +1,4 @@
+import { drawingLifecycleSchema } from "./schema-v28-drawing-lifecycle.js";
 import { createHash } from 'node:crypto';
 import type { PlannerDatabase } from './database.js';
 import { schemaVersionTwentyOne } from './schema-v21-force-release.js';
@@ -788,7 +789,7 @@ export function applyAppearanceVersionSchema(database: PlannerDatabase): void {
   database.pragma('defer_foreign_keys = OFF');
 }
 
-export const CURRENT_SCHEMA_VERSION = 27;
+export const CURRENT_SCHEMA_VERSION = 28;
 
 /** Bound preservation checks by one row, including BLOBs in large existing databases. */
 function tableContentDigest(database: PlannerDatabase, table: string): string {
@@ -1092,6 +1093,11 @@ export function migrateDatabase(database: PlannerDatabase, safety: MigrationSafe
         categories:[...groups.keys()], products:Object.fromEntries(groups),
       }));
       database.prepare('insert into schema_migrations values(27, ?)').run(new Date().toISOString());
+    }
+    if (from < 28) {
+      database.exec(drawingLifecycleSchema);
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('图号生命周期迁移引用校验失败');
+      database.prepare('insert into schema_migrations values(28, ?)').run(new Date().toISOString());
     }
   })();
   } finally { database.pragma(`foreign_keys = ${foreignKeys ? 'ON' : 'OFF'}`); }

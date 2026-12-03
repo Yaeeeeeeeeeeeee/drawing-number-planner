@@ -1,0 +1,174 @@
+import type { PlannerDatabase } from '../../db/database.js';
+import { selectLatestBusinessBatch, type BusinessOrderedBatch } from '../files/batch-business-order.js';
+import { compareClosedBatches, type BatchDrawing } from './drawing-lifecycle-comparison.js';
+
+export interface VerifiedDrawingBatch extends BusinessOrderedBatch {
+  name: string;
+  fingerprint: string;
+  drawings: BatchDrawing[];
+}
+
+type Kind = 'baseline' | 'continued' | 'appeared' | 'cancelled' | 'restored' | 'replaced' | 'pending' | 'historical';
+
+interface LifecycleEvent {
+  kind: Kind;
+  batchId: number;
+  batchName: string;
+  sequenceNumber: number | null;
+  businessDate: string | null;
+  recordedAt: string;
+  replacementOrigin: BatchDrawing['origin'] | null;
+  replacementId: number | null;
+  reason: string | null;
+  replacementCode: string | null;
+}
+
+export class DrawingLifecycleStore {
+  constructor(private readonly db: PlannerDatabase) {}
+
+  /** The caller supplies a complete observation of this scope from a successful scan. */
+  observe(workspace: string, scope: string, batches: readonly VerifiedDrawingBatch[], time: string): void {
+    this.db.transaction(() => {
+      const head = this.db.prepare('select batch_id as id, reason from drawing_lifecycle_heads where workspace=? and scope=?')
+        .get(workspace, scope) as { id: number; reason: string | null } | undefined;
+      const setHead = this.db.prepare(`insert into drawing_lifecycle_heads values (?,?,?,?)
+        on conflict(workspace,scope) do update set batch_id=excluded.batch_id, reason=excluded.reason`);
+      const stored = this.db.prepare('select batch_id as id, fingerprint from drawing_lifecycle_batches where workspace=? and scope=?')
+        .all(workspace, scope) as {id: number; fingerprint: string}[];
+      const observed = new Map(batches.map(batch => [batch.id, batch]));
+      if (head?.reason === '已处理批次的文件清单发生变化' ||
+        stored.some(saved => observed.get(saved.id)?.fingerprint !== saved.fingerprint)) {
+        setHead.run(workspace, scope, head!.id, '已处理批次的文件清单发生变化');
+        return;
+      }
+      const selected = selectLatestBusinessBatch([...batches]);
+      if (selected.status !== 'selected') {
+        if (head) setHead.run(workspace, scope, head.id, '无法确定批次业务顺序');
+        return;
+      }
+      if (observed.size !== batches.length) throw new Error('批次快照包含重复批次');
+      const latest = observed.get(selected.batchId)!;
+      const save = this.db.prepare('insert into drawing_lifecycle_batches values (?,?,?,?,?)');
+      const add = this.db.prepare(`insert into drawing_lifecycle_events
+        (workspace,scope,origin,record_id,kind,batch_id,batch_name,sequence_number,business_date,recorded_at,replacement_origin,replacement_id)
+        values (?,?,?,?,?,?,?,?,?,?,?,?) on conflict do nothing`);
+      const event = (drawing: BatchDrawing, kind: Kind, batch: VerifiedDrawingBatch, replacement?: BatchDrawing) =>
+        add.run(workspace,scope,drawing.origin,drawing.id,kind,batch.id,batch.name,batch.sequenceNumber,batch.businessDate,time,replacement?.origin ?? null,replacement?.id ?? null);
+      const sequence = batches.every(batch => batch.sequenceNumber !== null && Number.isFinite(batch.sequenceNumber));
+      const rank = (batch: VerifiedDrawingBatch) => sequence ? batch.sequenceNumber! : Date.parse(batch.businessDate!);
+      const oldHead = head ? observed.get(head.id)! : latest;
+      if (batches.some(batch => batch.id !== oldHead.id && rank(batch) === rank(oldHead))) {
+        if (head) setHead.run(workspace, scope, head.id, '当前有效批次的顺序不唯一');
+        return;
+      }
+      if (head && stored.some(batch => rank(observed.get(batch.id)!) > rank(oldHead))) {
+        setHead.run(workspace, scope, oldHead.id, '批次排序与已确认的历史顺序冲突');
+        return;
+      }
+      const processed = new Set(stored.map(batch => batch.id));
+      const unseen = batches.filter(batch => !processed.has(batch.id)).sort((a,b) => rank(a)-rank(b));
+      const newBatches = head ? unseen.filter(batch => rank(batch) > rank(oldHead)) : [];
+      if (newBatches.some((batch,index) => index > 0 && rank(batch) === rank(newBatches[index-1]))) {
+        setHead.run(workspace, scope, oldHead.id, '后续批次的顺序不唯一');
+        return;
+      }
+
+      for (const batch of unseen) {
+        save.run(workspace, scope, batch.id, batch.fingerprint, JSON.stringify(batch.drawings));
+        if (batch.id === latest.id && !head) {
+          for (const change of compareClosedBatches([], batch.drawings)) {
+            if (change.kind === 'appeared') event(change.current, 'baseline', batch);
+            if (change.kind === 'pending') {
+              for (const drawing of change.current) event(drawing, 'pending', batch);
+            }
+          }
+        } else if (rank(batch) < rank(oldHead)) {
+          for (const drawing of batch.drawings) event(drawing, 'historical', batch);
+        }
+      }
+      const pendingInBatch = this.db.prepare(`select 1 from drawing_lifecycle_events
+        where workspace=? and scope=? and origin=? and record_id=? and batch_id=? and kind='pending'`);
+      let previous = oldHead;
+      for (const batch of newBatches) {
+        for (const change of compareClosedBatches(previous.drawings, batch.drawings)) {
+          if ((change.kind === 'cancelled' || change.kind === 'replaced') &&
+            pendingInBatch.get(workspace, scope, change.previous.origin, change.previous.id, previous.id)) {
+            event(change.previous, 'pending', batch);
+            if (change.kind === 'replaced') event(change.current, 'pending', batch);
+            continue;
+          }
+          switch (change.kind) {
+            case 'continued': event(change.current, 'continued', batch); break;
+            case 'cancelled':
+              if (this.writeStatus(change.previous, false)) event(change.previous, 'cancelled', batch);
+              break;
+            case 'replaced':
+              if (this.writeStatus(change.current, true)) {
+                event(change.previous, 'replaced', batch, change.current);
+                event(change.current, this.hasEarlierUse(workspace, scope, change.current) ? 'restored' : 'appeared', batch);
+              } else {
+                event(change.previous, 'pending', batch);
+              }
+              break;
+            case 'appeared':
+              if (this.writeStatus(change.current, true)) {
+                event(change.current, this.hasEarlierUse(workspace, scope, change.current) ? 'restored' : 'appeared', batch);
+              }
+              break;
+            case 'pending':
+              for (const drawing of [...change.previous, ...change.current]) event(drawing, 'pending', batch);
+          }
+        }
+        previous = batch;
+      }
+      setHead.run(workspace, scope, head && !newBatches.length ? oldHead.id : latest.id, null);
+    }).immediate();
+  }
+
+  flagScope(workspace: string, scope: string, reason: string): void {
+    this.db.prepare("update drawing_lifecycle_heads set reason=? where workspace=? and scope=? and (reason is null or reason<>'已处理批次的文件清单发生变化')").run(reason,workspace,scope);
+  }
+
+  private hasEarlierUse(workspace: string, scope: string, drawing: BatchDrawing): boolean {
+    return Boolean(this.db.prepare(`select 1 from drawing_lifecycle_events
+      where workspace=? and scope=? and origin=? and record_id=? and kind in ('replaced','cancelled') limit 1`)
+      .get(workspace, scope, drawing.origin, drawing.id));
+  }
+
+  private writeStatus(drawing: BatchDrawing, active: boolean): boolean {
+    const table = drawing.origin === 'planned' ? 'drawing_numbers' : 'historical_drawing_numbers';
+    const next = active ? 'active' : drawing.origin === 'planned' ? 'voided' : 'inactive';
+    return this.db.prepare(`update ${table} set status=? where id=? and deleted_at is null`).run(next, drawing.id).changes === 1;
+  }
+
+  recordManualStatus(workspace: string, origin: BatchDrawing['origin'], id: number, previous: string, next: string, time: string): void {
+    if (previous === next) return;
+    this.db.prepare(`insert into drawing_lifecycle_status_events(workspace,origin,record_id,previous_status,new_status,recorded_at)
+      values (?,?,?,?,?,?)`).run(workspace,origin,id,previous,next,time);
+  }
+
+  read(origin: BatchDrawing['origin'], id: number, workspace?: string) {
+    const events = this.db.prepare(`select e.kind,e.batch_id as batchId,e.batch_name as batchName,e.sequence_number as sequenceNumber,e.business_date as businessDate,e.recorded_at as recordedAt,
+      e.replacement_origin as replacementOrigin,e.replacement_id as replacementId,h.reason,
+      case e.replacement_origin when 'planned' then
+        (select coalesce(deleted_full_code,full_code) from drawing_numbers where id=e.replacement_id)
+      when 'historical' then
+        (select coalesce(deleted_full_code,full_code) from historical_drawing_numbers where id=e.replacement_id)
+      end as replacementCode
+      from drawing_lifecycle_events e join drawing_lifecycle_heads h on h.workspace=e.workspace and h.scope=e.scope
+      where origin=? and record_id=? and (? is null or e.workspace=?) order by e.id`).all(origin,id,workspace??null,workspace??null) as LifecycleEvent[];
+    const latest = [...events].reverse().find(event => event.kind !== 'historical');
+    const state: 'pending' | 'current' | 'cancelled' | 'replaced' = !latest || latest.reason || latest.kind === 'pending' ? 'pending'
+      : latest.kind === 'cancelled' || latest.kind === 'replaced' ? latest.kind : 'current';
+    const bySequence = events.every(event => event.sequenceNumber !== null);
+    const byDate = events.every(event => event.businessDate !== null);
+    if (bySequence || byDate) {
+      const rank = (event: LifecycleEvent) => bySequence ? event.sequenceNumber! : Date.parse(event.businessDate!);
+      events.sort((a,b)=>rank(a)-rank(b));
+    }
+    const systemEvents = this.db.prepare(`select id, previous_status as previousStatus, new_status as newStatus, recorded_at as recordedAt
+      from drawing_lifecycle_status_events where origin=? and record_id=? and (? is null or workspace=?) order by id`)
+      .all(origin,id,workspace??null,workspace??null) as {id:number;previousStatus:string;newStatus:string;recordedAt:string}[];
+    return { state, latest, events, systemEvents };
+  }
+}

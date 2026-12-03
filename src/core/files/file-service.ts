@@ -1,3 +1,4 @@
+import { relative } from 'node:path';
 import { inspectIndexedPdfPresence } from './pdf-presence.js';
 import { isMaterialPdfPath } from './directory-policy.js';
 import type {PdfClassificationInput,PdfClassificationApplyInput} from './pdf-classification.js';
@@ -374,7 +375,7 @@ export class FileService {
       execution.progress = { ...execution.progress, phase: 'finalizing', message: '正在安全提交' };
       execution.lastProgressAt = new Date().toISOString();
       const { missing, historicalRegistered, scan: completedScan } = this.repository.replaceScan(
-        records, historicalCodes, scannedAt, undefined, pdfWorkspaceKey(workspaceRoot), scope,
+        records, historicalCodes, scannedAt, undefined, pdfWorkspaceKey(workspaceRoot), scope, [...directories.keys()].map(path => relative(workspaceRoot, path)),
       );
       const result: FileScanSummary = { total: records.length,
         matched: records.filter((file) => file.matchStatus === 'matched').length,

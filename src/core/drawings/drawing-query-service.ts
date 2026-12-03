@@ -1,3 +1,5 @@
+import { DrawingLifecycleStore } from './drawing-lifecycle-store.js';
+import { pdfWorkspaceKey } from '../files/pdf-management.js';
 import {observeDrawingFiles,resolveObservedPath,type DrawingFileObservation,type ObservationIndex,type ObservedBatch} from '../files/drawing-file-observation.js';
 import {buildProductDirectory} from '../files/directory-policy.js';
 import {codeScopeFromFullCode} from '../files/batch-business-order.js';
@@ -25,12 +27,14 @@ export class DrawingQueryService {
   readonly reuse:DrawingReuseService;
   private readonly repository: DrawingRepository;
   private readonly batches: MaterialBatchService;
+  private readonly lifecycle: DrawingLifecycleStore;
   private readonly deletion: DrawingDeletionService;
   constructor(private readonly database: PlannerDatabase,private readonly workspaceRoot?:()=>string|null) {
     this.forceRelease = new DrawingForceReleaseService(database);
     this.associations = new DrawingAssociationService(database);
     this.reuse = new DrawingReuseService(database);
     this.repository = new DrawingRepository(database);
+    this.lifecycle = new DrawingLifecycleStore(database);
     this.batches = new MaterialBatchService(database);
     this.deletion = new DrawingDeletionService(database);
   }
@@ -44,6 +48,7 @@ export class DrawingQueryService {
       ...result,
       items: result.items.map((item) => ({
         ...item,
+        versionStatus: this.lifecycle.read(item.origin,Math.abs(item.id),pdfWorkspaceKey(this.workspaceRoot?.()??null)).state,
         batchUsage: this.batches.getDrawingUsage(item.fullCode, item.status),
       })),
       page,
@@ -74,7 +79,8 @@ export class DrawingQueryService {
     const drawing = this.repository.getDetail(id);
     if (!drawing) throw new DrawingQueryError('NOT_FOUND', '图号记录不存在');
     const observe=(files:typeof drawing.sourceFiles)=>this.workspaceRoot?files.map(file=>{const fact=inspectIndexedPdfPresence(this.workspaceRoot!(),file);return{...file,indexedIsPresent:file.isPresent,isPresent:fact.status==='present'||fact.status==='index-stale',presenceStatus:fact.status,presenceMessage:fact.message};}):files;
-    return { ...drawing,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
+    const lifecycle = this.lifecycle.read(drawing.origin,Math.abs(drawing.id),pdfWorkspaceKey(this.workspaceRoot?.()??null));
+    return { ...drawing,lifecycle,versionStatus:lifecycle.state,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
   }
 
   private observeFiles(drawing: ReturnType<DrawingRepository['getDetail']> & {}): DrawingFileObservation {
@@ -150,7 +156,10 @@ export class DrawingQueryService {
       const labels: Record<string, string> = { reserved: '已占号', active: '正式使用', voided: '作废' };
       throw new DrawingQueryError('INVALID_TRANSITION', `不支持从${labels[drawing.status] ?? drawing.status}变更为${labels[target] ?? target}`);
     }
-    this.repository.updateStatus(id, target);
+    this.database.transaction(() => {
+      this.repository.updateStatus(id, target);
+      this.lifecycle.recordManualStatus(pdfWorkspaceKey(this.workspaceRoot?.()??null),'planned',id,drawing.status,target,new Date().toISOString());
+    })();
     return this.get(id);
   }
 
@@ -169,7 +178,10 @@ export class DrawingQueryService {
     const drawing = this.get(-historicalId);
     if (drawing.deletedAt) throw new DrawingQueryError('INVALID_TRANSITION', '请先恢复已删除的图号记录');
     if (drawing.origin !== 'historical') throw new DrawingQueryError('NOT_FOUND', '图号记录不存在');
-    this.repository.updateHistoricalStatus(historicalId, status);
+    this.database.transaction(() => {
+      this.repository.updateHistoricalStatus(historicalId, status);
+      this.lifecycle.recordManualStatus(pdfWorkspaceKey(this.workspaceRoot?.()??null),'historical',historicalId,drawing.status,status,new Date().toISOString());
+    })();
     return this.get(-historicalId);
   }
 

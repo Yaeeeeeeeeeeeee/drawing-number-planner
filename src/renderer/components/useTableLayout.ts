@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-export interface LayoutColumn {fill?:boolean;key:string;label:string; width?:number; minWidth?:number; align?:'left'|'center'|'right'; locked?:'start'|'end'}
+export interface LayoutColumn {insertAfter?:string;fill?:boolean;key:string;label:string; width?:number; minWidth?:number; align?:'left'|'center'|'right'; locked?:'start'|'end'}
 export function columnAlignment(c:LayoutColumn){
  if(c.align)return c.align;
  if(/^(sku|model|brand|name|fileName|filename)$/i.test(c.key))return 'left';
@@ -46,7 +46,13 @@ export function normalizeLayout(columns:LayoutColumn[],value?:unknown):TableLayo
  const valid=stored?.version===1?stored:undefined;
  const keys=columns.map(c=>c.key);const order=[...new Set(Array.isArray(valid?.order)?valid.order.filter(k=>keys.includes(k)):[])];
  // New columns follow their default neighbour without resetting the user's existing order.
- for(const [index,key] of keys.entries())if(!order.includes(key)){const anchor=keys.slice(index+1).find(next=>order.includes(next));order.splice(anchor?order.indexOf(anchor):order.length,0,key);}
+ for(const [index,key] of keys.entries()){
+  if(order.includes(key))continue;
+  const predecessor=columns[index].insertAfter;
+  const after=predecessor?order.indexOf(predecessor):-1;
+  const next=keys.slice(index+1).find(candidate=>order.includes(candidate));
+  order.splice(after>=0?after+1:next?order.indexOf(next):order.length,0,key);
+ }
  const pinned=(lock:'start'|'end')=>columns.filter(c=>c.locked===lock).map(c=>c.key);
  return {...(valid?.fixed===true?{fixed:true}:{}),order:[...pinned('start'),...order.filter(k=>!columns.find(c=>c.key===k)?.locked),...pinned('end')],widths:Object.fromEntries(columns.map(c=>{const w=valid?.widths?.[c.key];return[c.key,typeof w==='number'&&Number.isFinite(w)?Math.max(columnMinimum(c),w):columnDefault(c)];}))};
 }
@@ -55,7 +61,7 @@ export function resetTableLayouts(tableId?:string){
  window.dispatchEvent(new CustomEvent('table-layout:reset',{detail:{tableId}}));
 }
 export function useTableLayout(tableId:string,columns:LayoutColumn[],available=0){
- const signature=JSON.stringify(columns.map(c=>[c.key,c.width,c.minWidth,c.locked]));
+ const signature=JSON.stringify(columns.map(c=>[c.key,c.width,c.minWidth,c.locked,c.insertAfter]));
  const read=()=>{try{return normalizeLayout(columns,JSON.parse(localStorage.getItem(PREFIX+tableId)??'null'));}catch{return normalizeLayout(columns);}};
  const [layout,setLayout]=useState(read);
  useEffect(()=>{setLayout(read());},[tableId,signature]);

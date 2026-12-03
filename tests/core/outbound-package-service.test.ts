@@ -1,3 +1,4 @@
+import { DrawingLifecycleStore } from '../../src/core/drawings/drawing-lifecycle-store';
 import { BomService } from '../../src/core/bom/bom-service';
 import { ensureProductAppearance } from '../../src/core/products/appearance-identity';
 import { AppearanceService } from '../../src/core/products/appearance-service';
@@ -900,6 +901,22 @@ describe('batch-first V2 workflow',()=>{
     for(const id of ids){const path=(db.prepare('select relative_path as path from pdf_files where id=?').get(id) as {path:string}).path;expect(createHash('sha256').update(readFileSync(join(workspace,path))).digest('hex')).toBe(before.get(id));}
   },30000);
 
+  it('blocks a lifecycle-cancelled historical drawing from new V2 exports and preserves prior exports', async () => {
+    const input=ready();
+    const preview=service.previewPackage(input);
+    expect(preview.items[0].selectable).toBe(true);
+    const original=await service.createPackage({...input,previewToken:preview.previewToken,selectedPdfFileIds:[pdfId]});
+    const history=service.historyDetail(original.id);
+    const id=db.prepare('select historical_drawing_id from pdf_files where id=?').pluck().get(pdfId) as number;
+    const drawing={id,origin:'historical' as const,productId,appearanceVersionId:input.appearanceVersionId,mainCategoryId:4,projectItemId:1,colorCode:'0'};
+    const baseline={id:1,name:'01',sequenceNumber:1,businessDate:null,fingerprint:'baseline',drawings:[drawing]};
+    const later={id:2,name:'02',sequenceNumber:2,businessDate:null,fingerprint:'later',drawings:[]};
+    const lifecycle=new DrawingLifecycleStore(db);
+    lifecycle.observe('fixture','product',[baseline],now);
+    lifecycle.observe('fixture','product',[baseline,later],now);
+    expect(service.previewPackage(input).items[0]).toMatchObject({pdfFileId:pdfId,selectable:false});
+    expect(service.historyDetail(original.id)).toEqual(history);
+  });
   it('regenerates from immutable history into a new record after rechecking actual source hashes',async()=>{
     const input=ready();const preview=service.previewPackage(input);
     const original=await service.createPackage({...input,previewToken:preview.previewToken,selectedPdfFileIds:[pdfId]});

@@ -107,7 +107,7 @@ test('new reservations display as pending across app reopen and change only on e
     const assertPending = async (view: Page) => {
       const badge = panel(view).locator('.drawing-business-badge');
       await expect(badge).toHaveText('待启动');
-      await expect(badge).toHaveCSS('background-color', 'rgb(255, 243, 206)');
+      await expect(badge).toHaveCSS('background-color', 'rgb(246, 239, 221)');
       await expect(panel(view).getByRole('combobox', { name: '图号业务状态' })).toHaveValue('reserved');
     };
     await page.getByRole('button', { name: '查看 T40 图号库' }).click();
@@ -165,8 +165,8 @@ test('new reservations display as pending across app reopen and change only on e
       const select = panel(reopened).getByRole('combobox', { name: '图号业务状态' });
       const badge = panel(reopened).locator('.drawing-business-badge');
       await select.selectOption('active');
-      await expect(badge).toHaveText('使用中');
-      await expect(badge).toHaveCSS('background-color', 'rgb(200, 241, 217)');
+      await expect(badge).toHaveText('已启用');
+      await expect(badge).toHaveCSS('background-color', 'rgb(230, 242, 234)');
       await expect(reopened.locator('.drawing-list-heading')).toContainText('1 个图号');
       await reopened.screenshot({ path: join(output, 'drawing-active-detail.png') });
       const active = formal();
@@ -194,7 +194,7 @@ test('new reservations display as pending across app reopen and change only on e
       const schemaVersion = db.prepare('select max(version) from schema_migrations').pluck().get();
       expect(integrity).toBe('ok');
       expect(foreignKeys).toEqual([]);
-      expect(schemaVersion).toBe(27);
+      expect(schemaVersion).toBe(28);
       writeFileSync(join(output, 'drawing-status-evidence.json'), JSON.stringify({
         schemaVersion, integrity, foreignKeys, reserved, active, stopped, rejectedDuplicate: duplicate.data.error,
         before, after: identityRows(), protectedTables: Object.keys(initialProtected), protectedRowsUnchanged: true,

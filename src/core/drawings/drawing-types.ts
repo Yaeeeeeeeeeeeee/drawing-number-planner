@@ -7,7 +7,10 @@ export type DrawingOrigin = 'planned' | 'historical';
 export type FilePresenceFilter = 'present' | 'missing' | 'all';
 export type DrawingDeletionState = 'normal' | 'deleted' | 'deleted-retained' | 'deleted-released' | 'all';
 
+export type DrawingLifecycleView = ReturnType<import("./drawing-lifecycle-store.js").DrawingLifecycleStore["read"]>;
+
 export interface DrawingRecord {
+  versionStatus?: DrawingLifecycleView["state"];
   id: number;
   origin: DrawingOrigin;
   sku: string | null;
@@ -101,6 +104,7 @@ export interface DrawingNavigationBatch extends MaterialBatchView {
 }
 
 export interface DrawingDetailRecord extends DrawingRecord {
+  lifecycle?: DrawingLifecycleView;
   firstOccurrenceBatch?: {id:number;name:string}|null;
   firstBatchAmbiguous?: boolean;
   firstBom?: {id:number;productId:number;versionNumber:number;businessDate:string|null;model:string}|null;

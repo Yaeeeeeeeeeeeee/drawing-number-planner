@@ -4,7 +4,7 @@ const standard:Record<string,number>={'04':0,'03':1,'05':2,'02':3,'01':4};
 export function drawingCategoryStyle(item:DrawingView){const key=String(item.mainCategoryCode??item.mainCategoryId??item.mainCategoryName??'unknown');let index=standard[key];if(index===undefined){index=0;for(const char of key)index=(index*31+char.charCodeAt(0))%tones.length;}return{backgroundColor:tones[index][0],color:tones[index][1]};}
 const businessLabels = {
   reserved: '待启动',
-  active: '使用中',
+  active: '已启用',
   inactive: '已停用',
   historical: '历史记录 · 状态待核实',
   unknown: '未知状态',

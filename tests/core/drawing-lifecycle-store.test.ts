@@ -1,0 +1,59 @@
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { openDatabase, type PlannerDatabase } from '../../src/db/database';
+import { drawingLifecycleSchema } from '../../src/db/schema-v28-drawing-lifecycle';
+import { DrawingLifecycleStore } from '../../src/core/drawings/drawing-lifecycle-store';
+
+let db: PlannerDatabase;
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  db.exec(drawingLifecycleSchema);
+  db.exec(`create table drawing_numbers(id integer primary key,status text,deleted_at text,full_code text,deleted_full_code text);
+    create table historical_drawing_numbers(id integer primary key,status text,deleted_at text,full_code text,deleted_full_code text);
+    insert into drawing_numbers(id,status,deleted_at) values(1,'active',null),(2,'reserved',null),(3,'active','deleted');`);
+});
+afterEach(() => db.close());
+
+const drawing = (id: number) => ({ id, origin: 'planned' as const, productId: 1, appearanceVersionId: 1, mainCategoryId: 1, projectItemId: 1, colorCode: '0' });
+const batch = (id: number, ids: number[]) => ({ id, name: `批次 ${id}`, sequenceNumber: id, businessDate: null, fingerprint: JSON.stringify(ids), drawings: ids.map(drawing) });
+const clock = '2026-12-03T09:00:00.000Z';
+const status = (id: number) => db.prepare('select status from drawing_numbers where id=?').pluck().get(id);
+
+it('baselines without a status write, replaces, cancels, and restores with append-only events', () => {
+  const service = new DrawingLifecycleStore(db);
+  service.observe('workspace', '1:1', [batch(1, [2])], clock);
+  expect(status(2)).toBe('reserved');
+  service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1])], clock);
+  expect(service.read('planned', 2).state).toBe('replaced');
+  expect(status(2)).toBe('reserved');
+  service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1]), batch(3, [])], clock);
+  expect(status(1)).toBe('voided');
+  service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1]), batch(3, []), batch(4, [1])], clock);
+  expect(status(1)).toBe('active');
+  expect(service.read('planned', 1).events.map(e=>e.kind)).toEqual(['appeared','cancelled','restored']);
+});
+
+it('does not duplicate history and quarantines a changed processed snapshot', () => {
+  const service = new DrawingLifecycleStore(db);
+  const originals = [batch(1, [1]), batch(2, [2])];
+  service.observe('workspace', '1:1', originals, clock);
+  service.observe('workspace', '1:1', originals, clock);
+  expect(service.read('planned', 2).events).toHaveLength(1);
+  service.observe('workspace', '1:1', [batch(1,[1]),batch(2,[1]),batch(3,[3])], clock);
+  expect(service.read('planned', 2).state).toBe('pending');
+  expect(status(2)).toBe('reserved');
+  expect(service.read('planned', 3).events).toHaveLength(0);
+});
+
+it('preserves ambiguous candidate statuses while cancelling an independent slot', () => {
+  const service = new DrawingLifecycleStore(db);
+  db.prepare("update drawing_numbers set deleted_at=null where id=3").run();
+  const baseline = batch(1, [1, 2, 3]);
+  baseline.drawings[1].colorCode = '1';
+  baseline.drawings[2].projectItemId = 2;
+  service.observe('workspace', 'product', [baseline], clock);
+  expect(service.read('planned', 1).state).toBe('pending');
+  service.observe('workspace', 'product', [baseline, batch(2, [1])], clock);
+  expect(service.read('planned', 2).state).toBe('pending');
+  expect(status(2)).toBe('reserved');
+  expect(status(3)).toBe('voided');
+});
