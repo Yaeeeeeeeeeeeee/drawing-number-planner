@@ -73,3 +73,29 @@ it('quarantines a switch in ordering that would move an older processed batch pa
   expect(status(2)).toBe('reserved');
   expect(db.prepare('select batch_id from drawing_lifecycle_heads').pluck().get()).toBe(2);
 });
+
+it('keeps the replacement chain and only adds history for an older batch discovered later', () => {
+  const service = new DrawingLifecycleStore(db);
+  db.prepare("update drawing_numbers set deleted_at=null where id=3").run();
+  const observations = [batch(2,[1]),batch(3,[2]),batch(4,[3]),batch(5,[1])];
+  for (let index=1; index<=observations.length; index++) {
+    service.observe('workspace','product',observations.slice(0,index),clock);
+  }
+  expect(service.read('planned',1).events.map(e=>e.kind)).toEqual(['baseline','replaced','restored']);
+  expect(service.read('planned',2).events.map(e=>[e.kind,e.replacementId])).toEqual([['appeared',null],['replaced',3]]);
+  expect(service.read('planned',3).events.map(e=>[e.kind,e.replacementId])).toEqual([['appeared',null],['replaced',1]]);
+  service.observe('workspace','product',[batch(1,[2]),...observations],clock);
+  expect(service.read('planned',2).events.map(e=>e.kind)).toEqual(['historical','appeared','replaced']);
+  expect(service.read('planned',1).state).toBe('current');
+  expect(status(1)).toBe('active');
+});
+
+it('keeps the head and business state when new batches tie at the highest sequence', () => {
+  const service = new DrawingLifecycleStore(db);
+  const baseline = batch(1,[2]);
+  service.observe('workspace','product',[baseline],clock);
+  service.observe('workspace','product',[baseline,batch(2,[]),{...batch(3,[1]),sequenceNumber:2}],clock);
+  expect(service.read('planned',2).state).toBe('pending');
+  expect(service.read('planned',2).latest?.reason).toBe('无法确定批次业务顺序');
+  expect(status(2)).toBe('reserved');
+});
