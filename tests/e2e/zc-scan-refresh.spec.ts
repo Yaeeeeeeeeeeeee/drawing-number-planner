@@ -245,7 +245,7 @@ test('actual watcher and archive commits refresh both ZC views without writing p
     const compactPdf = (value: typeof initial.pdf) => value.items.map(({ id, fileName, drawingId, historicalDrawingId, productId,
       matchStatus, classificationWarning }: Record<string, unknown>) =>
       ({ id, fileName, drawingId, historicalDrawingId, productId, matchStatus, classificationWarning }));
-    const evidence = { schemaVersion: 27, fixture: fixture.map(({ product, variants }) => ({ model: product.model, sku: product.sku,
+    const evidence = { schemaVersion: 28, fixture: fixture.map(({ product, variants }) => ({ model: product.model, sku: product.sku,
       variants: variants.map(({ path: _path, ...identity }) => identity) })), scanBefore: initial.scan, watcherScan: watcher.scan, archiveScan: archive.scan, manualScan: manualScanFacts,
       pdfBefore: compactPdf(initial.pdf), pdfAfterWatcher: compactPdf(watcher.pdf), pdfAfterArchive: compactPdf(archive.pdf),
       diagnosisBefore: initial.diagnostic.records, diagnosisAfterWatcher: watcher.diagnostic.records,

@@ -265,7 +265,7 @@ test('drains a blocked file read before retry and starts the replacement child o
     const foreignKeys = db.pragma('foreign_key_check');
     expect(integrity).toBe('ok');
     expect(foreignKeys).toEqual([]);
-    expect(db.prepare('select max(version) from schema_migrations').pluck().get()).toBe(27);
+    expect(db.prepare('select max(version) from schema_migrations').pluck().get()).toBe(28);
 
     await page.goto(connection.url);
     if (!await nav.isVisible()) await page.getByRole('button', {name: '展开导航', exact: true}).click();
@@ -293,7 +293,7 @@ test('drains a blocked file read before retry and starts the replacement child o
       cancelledTaskId: cancelling.id, excludedAttemptTaskId: stillRunning.id, abandonedTaskId: abandoned.id, retryTaskId: retry.taskId,
       beforeRestartScanId: largeResult.scanId, afterRestartScanId: largeResult.scanId, afterRetryScanId: retry.scanId,
       forcedRestartWallMs: restartWallMs, childEvents: events, indexCountBefore: baseline.indexed.length, indexCountAfter: after.indexed.length,
-      sameSnapshotAfterCancelTimeoutAndRestart: true, schemaVersion: 27, schemaSha256: digest(JSON.stringify(after.schema)),
+      sameSnapshotAfterCancelTimeoutAndRestart: true, schemaVersion: 28, schemaSha256: digest(JSON.stringify(after.schema)),
       protectedTableCounts: Object.fromEntries(Object.entries(after.protected).map(([table, rows]) => [table, rows.length])),
       protectedRowsSha256: digest(JSON.stringify(after.protected)), pdfHashes: after.pdfHashes, integrity, foreignKeys,
     }, null, 2));
