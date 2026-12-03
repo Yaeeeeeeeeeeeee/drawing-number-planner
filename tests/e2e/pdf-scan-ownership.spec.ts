@@ -122,6 +122,7 @@ test('shows the real watcher owner while rejecting concurrent scans without chan
     const nav = page.getByRole('navigation', { name: '主导航' });
     if (!await nav.isVisible()) await page.getByRole('button', { name: '展开导航', exact: true }).click();
     await nav.getByRole('button', { name: 'PDF 文件中心', exact: true }).click();
+    await page.locator('button[popovertarget=pdf-scan-status]').click();
     await expect(page.getByText('后台监听扫描：进行中', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '扫描资料库', exact: true })).toBeDisabled();
     await page.screenshot({ path: join(output, 'pdf-watcher-running.png') });
