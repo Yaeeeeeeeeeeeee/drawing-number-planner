@@ -108,15 +108,15 @@ export function reconcileDrawingLifecycleScan(
   }
   for (const [directory, sequence] of batches) {
     if (blocked.has(directory)) {
-      lifecycle.flagScope(workspace,directory,'批次识别或图号、产品及外观归属待确认');
+      lifecycle.flagScope(workspace,directory,'批次识别或图号、产品及外观归属待确认',time);
     } else {
       lifecycle.observe(workspace,directory,sequence,time);
     }
   }
   for (const directory of observedProducts) {
-    if (!batches.has(directory) && !blocked.has(directory)) lifecycle.flagScope(workspace,directory,'已处理批次的文件清单发生变化');
+    if (!batches.has(directory) && !blocked.has(directory)) lifecycle.flagScope(workspace,directory,'已处理批次的文件清单发生变化',time);
   }
   for (const directory of blocked) {
-    if (!batches.has(directory)) lifecycle.flagScope(workspace,directory,'批次识别或图号、产品及外观归属待确认');
+    if (!batches.has(directory)) lifecycle.flagScope(workspace,directory,'批次识别或图号、产品及外观归属待确认',time);
   }
 }

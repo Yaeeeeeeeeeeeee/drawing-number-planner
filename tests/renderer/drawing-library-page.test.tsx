@@ -815,7 +815,10 @@ it('retains the table and draft while reactivating the applied query without pag
  const api={listDictionaries:vi.fn().mockResolvedValue([]),searchDrawings:vi.fn().mockResolvedValue({items:[row],total:1})};
  const rendered=render(<DrawingLibraryPage api={api as never}/>);
  await screen.findByRole('button',{name:'STABLE-CODE'});const table=screen.getByRole('table');
- expect(within(table).getAllByRole('columnheader')).toHaveLength(7);
+ const headers=within(table).getAllByRole('columnheader');
+ expect(headers).toHaveLength(8);
+ const business=within(table).getByRole('columnheader',{name:/业务状态/});
+ expect(headers[headers.indexOf(business)+1]).toHaveTextContent('版本状态');
  fireEvent.change(screen.getByLabelText('关键词'),{target:{value:'未提交'}});
  rendered.rerender(<DrawingLibraryPage api={api as never} active={false}/>);rendered.rerender(<DrawingLibraryPage api={api as never} active/>);
  await waitFor(()=>expect(screen.getByRole('table')).toBe(table));

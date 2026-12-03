@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/db/database';
@@ -67,6 +67,12 @@ it('derives lifecycle from real closed directories, including an observed empty 
     expect(lifecycle.read('planned',id).events.map(e=>e.kind)).toEqual(['baseline','cancelled','restored']);
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
     expect(readFileSync(original,'utf8')).toBe('%PDF 生命周期夹具');
+    const archived=join(dir,'archived-fixture');
+    renameSync(base,archived);
+    await service.scan();
+    expect(lifecycle.read('planned',id).state).toBe('pending');
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
+
   } finally {
     db.close();
     rmSync(dir,{recursive:true,force:true});

@@ -23,6 +23,11 @@ export const drawingLifecycleSchema = `
     origin text not null check(origin in ('planned','historical')), record_id integer not null,
     previous_status text not null, new_status text not null, recorded_at text not null
   );
+  create table if not exists drawing_lifecycle_scope_events (
+    id integer primary key, workspace text not null, scope text not null,
+    reason text not null, recorded_at text not null
+  );
+  create index if not exists drawing_lifecycle_scope_event_identity on drawing_lifecycle_scope_events(workspace,scope,id);
   create index if not exists drawing_lifecycle_status_identity on drawing_lifecycle_status_events(workspace,origin,record_id,id);
   create index if not exists drawing_lifecycle_event_identity on drawing_lifecycle_events(origin, record_id, id);
 `;

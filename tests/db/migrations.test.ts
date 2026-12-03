@@ -576,7 +576,7 @@ describe('database migrations', () => {
     expect(backup).toHaveBeenCalledOnce();
     expect(v9TableCounts(database)).toEqual({...beforeCounts,product_catalog_order:1,pdf_product_assignments:0,pdf_product_assignment_audit:0,drawing_force_releases:0,drawing_force_release_files:0,
       drawing_lifecycle_batch_paths:0,drawing_lifecycle_batches:0,drawing_lifecycle_heads:0,
-      drawing_lifecycle_events:0,drawing_lifecycle_status_events:0});
+      drawing_lifecycle_events:0,drawing_lifecycle_status_events:0,drawing_lifecycle_scope_events:0});
     expect({
       pdf: database.prepare('select id, relative_path from pdf_files order by id').all(),
       qr: database.prepare('select id, relative_path from qr_code_files order by id').all(),

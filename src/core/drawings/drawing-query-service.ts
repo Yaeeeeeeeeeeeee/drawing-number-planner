@@ -48,7 +48,7 @@ export class DrawingQueryService {
       ...result,
       items: result.items.map((item) => ({
         ...item,
-        versionStatus: this.lifecycle.read(item.origin,Math.abs(item.id),pdfWorkspaceKey(this.workspaceRoot?.()??null)).state,
+        versionStatus: this.lifecycle.readState(item.origin,Math.abs(item.id),pdfWorkspaceKey(this.workspaceRoot?.()??null)),
         batchUsage: this.batches.getDrawingUsage(item.fullCode, item.status),
       })),
       page,

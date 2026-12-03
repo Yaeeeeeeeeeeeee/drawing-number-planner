@@ -10,6 +10,13 @@ export interface VerifiedDrawingBatch extends BusinessOrderedBatch {
 
 type Kind = 'baseline' | 'continued' | 'appeared' | 'cancelled' | 'restored' | 'replaced' | 'pending' | 'historical';
 
+type VersionStatus = 'pending' | 'current' | 'cancelled' | 'replaced';
+
+function versionStatus(event?: { kind: Kind; reason: string | null }): VersionStatus {
+  if (!event || event.reason || event.kind === 'pending') return 'pending';
+  return event.kind === 'cancelled' || event.kind === 'replaced' ? event.kind : 'current';
+}
+
 interface LifecycleEvent {
   kind: Kind;
   batchId: number;
@@ -38,12 +45,12 @@ export class DrawingLifecycleStore {
       const observed = new Map(batches.map(batch => [batch.id, batch]));
       if (head?.reason === '已处理批次的文件清单发生变化' ||
         stored.some(saved => observed.get(saved.id)?.fingerprint !== saved.fingerprint)) {
-        setHead.run(workspace, scope, head!.id, '已处理批次的文件清单发生变化');
+        this.flagScope(workspace, scope, '已处理批次的文件清单发生变化', time);
         return;
       }
       const selected = selectLatestBusinessBatch([...batches]);
       if (selected.status !== 'selected') {
-        if (head) setHead.run(workspace, scope, head.id, '无法确定批次业务顺序');
+        if (head) this.flagScope(workspace, scope, '无法确定批次业务顺序', time);
         return;
       }
       if (observed.size !== batches.length) throw new Error('批次快照包含重复批次');
@@ -58,18 +65,18 @@ export class DrawingLifecycleStore {
       const rank = (batch: VerifiedDrawingBatch) => sequence ? batch.sequenceNumber! : Date.parse(batch.businessDate!);
       const oldHead = head ? observed.get(head.id)! : latest;
       if (batches.some(batch => batch.id !== oldHead.id && rank(batch) === rank(oldHead))) {
-        if (head) setHead.run(workspace, scope, head.id, '当前有效批次的顺序不唯一');
+        if (head) this.flagScope(workspace, scope, '当前有效批次的顺序不唯一', time);
         return;
       }
       if (head && stored.some(batch => rank(observed.get(batch.id)!) > rank(oldHead))) {
-        setHead.run(workspace, scope, oldHead.id, '批次排序与已确认的历史顺序冲突');
+        this.flagScope(workspace, scope, '批次排序与已确认的历史顺序冲突', time);
         return;
       }
       const processed = new Set(stored.map(batch => batch.id));
       const unseen = batches.filter(batch => !processed.has(batch.id)).sort((a,b) => rank(a)-rank(b));
       const newBatches = head ? unseen.filter(batch => rank(batch) > rank(oldHead)) : [];
       if (newBatches.some((batch,index) => index > 0 && rank(batch) === rank(newBatches[index-1]))) {
-        setHead.run(workspace, scope, oldHead.id, '后续批次的顺序不唯一');
+        this.flagScope(workspace, scope, '后续批次的顺序不唯一', time);
         return;
       }
 
@@ -125,8 +132,12 @@ export class DrawingLifecycleStore {
     }).immediate();
   }
 
-  flagScope(workspace: string, scope: string, reason: string): void {
-    this.db.prepare("update drawing_lifecycle_heads set reason=? where workspace=? and scope=? and (reason is null or reason<>'已处理批次的文件清单发生变化')").run(reason,workspace,scope);
+  flagScope(workspace: string, scope: string, reason: string, time: string): void {
+    const changed = this.db.prepare(`update drawing_lifecycle_heads set reason=? where workspace=? and scope=?
+      and reason is not ? and reason is not '已处理批次的文件清单发生变化'`).run(reason,workspace,scope,reason);
+    if (!changed.changes) return;
+    this.db.prepare('insert into drawing_lifecycle_scope_events(workspace,scope,reason,recorded_at) values (?,?,?,?)')
+      .run(workspace,scope,reason,time);
   }
 
   private hasEarlierUse(workspace: string, scope: string, drawing: BatchDrawing): boolean {
@@ -147,6 +158,14 @@ export class DrawingLifecycleStore {
       values (?,?,?,?,?,?)`).run(workspace,origin,id,previous,next,time);
   }
 
+  readState(origin: BatchDrawing['origin'], id: number, workspace: string): VersionStatus {
+    const latest = this.db.prepare(`select e.kind,h.reason from drawing_lifecycle_events e
+      join drawing_lifecycle_heads h on h.workspace=e.workspace and h.scope=e.scope
+      where e.workspace=? and e.origin=? and e.record_id=? and e.kind<>'historical'
+      order by e.id desc limit 1`).get(workspace,origin,id) as Pick<LifecycleEvent,'kind'|'reason'> | undefined;
+    return versionStatus(latest);
+  }
+
   read(origin: BatchDrawing['origin'], id: number, workspace?: string) {
     const events = this.db.prepare(`select e.kind,e.batch_id as batchId,e.batch_name as batchName,e.sequence_number as sequenceNumber,e.business_date as businessDate,e.recorded_at as recordedAt,
       e.replacement_origin as replacementOrigin,e.replacement_id as replacementId,h.reason,
@@ -158,8 +177,7 @@ export class DrawingLifecycleStore {
       from drawing_lifecycle_events e join drawing_lifecycle_heads h on h.workspace=e.workspace and h.scope=e.scope
       where origin=? and record_id=? and (? is null or e.workspace=?) order by e.id`).all(origin,id,workspace??null,workspace??null) as LifecycleEvent[];
     const latest = [...events].reverse().find(event => event.kind !== 'historical');
-    const state: 'pending' | 'current' | 'cancelled' | 'replaced' = !latest || latest.reason || latest.kind === 'pending' ? 'pending'
-      : latest.kind === 'cancelled' || latest.kind === 'replaced' ? latest.kind : 'current';
+    const state = versionStatus(latest);
     const bySequence = events.every(event => event.sequenceNumber !== null);
     const byDate = events.every(event => event.businessDate !== null);
     if (bySequence || byDate) {
@@ -169,6 +187,11 @@ export class DrawingLifecycleStore {
     const systemEvents = this.db.prepare(`select id, previous_status as previousStatus, new_status as newStatus, recorded_at as recordedAt
       from drawing_lifecycle_status_events where origin=? and record_id=? and (? is null or workspace=?) order by id`)
       .all(origin,id,workspace??null,workspace??null) as {id:number;previousStatus:string;newStatus:string;recordedAt:string}[];
-    return { state, latest, events, systemEvents };
+    const anomalies = this.db.prepare(`select a.id, a.reason, a.recorded_at as recordedAt
+      from drawing_lifecycle_scope_events a where (? is null or a.workspace=?) and exists (
+        select 1 from drawing_lifecycle_events e
+        where e.workspace=a.workspace and e.scope=a.scope and e.origin=? and e.record_id=?
+      ) order by a.id`).all(workspace??null,workspace??null,origin,id) as {id:number;reason:string;recordedAt:string}[];
+    return { state, latest, events, systemEvents, anomalies };
   }
 }

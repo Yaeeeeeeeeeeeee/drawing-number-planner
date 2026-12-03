@@ -8,7 +8,8 @@ const safety = { databaseExists: false, createBackup: () => undefined };
 beforeEach(() => {
   database = openDatabase(':memory:');
   migrateDatabase(database, safety);
-  database.exec(`drop table if exists drawing_lifecycle_status_events;
+  database.exec(`drop table if exists drawing_lifecycle_scope_events;
+    drop table if exists drawing_lifecycle_status_events;
     drop table if exists drawing_lifecycle_events;
     drop table if exists drawing_lifecycle_heads;
     drop table if exists drawing_lifecycle_batches;

@@ -1,3 +1,5 @@
+import { DrawingLifecycleStore } from '../../src/core/drawings/drawing-lifecycle-store';
+import { pdfWorkspaceKey } from '../../src/core/files/pdf-management';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -52,6 +54,11 @@ test('new reservations display as pending across app reopen and change only on e
     const baselineDrawing = plan.reserve({
       ...seed, rows: [{ ...seed.rows[0], expectedFullCode: plan.preview(seed).rows[0].fullCode }],
     })[0];
+    const lifecycleDrawing = { id: baselineDrawing.id, origin: 'planned' as const, productId: product.id,
+      appearanceVersionId: version.id, mainCategoryId: main.id, projectItemId: manual.id, colorCode: '0' };
+    const lifecycle = new DrawingLifecycleStore(db);
+    const batch = { id: 1, name: '01.20261101', businessDate: '2026-11-01', sequenceNumber: 1, fingerprint: 'fixture', drawings: [lifecycleDrawing] };
+    lifecycle.observe(pdfWorkspaceKey(workspace), 'fixture', [batch], '2026-12-03T10:00:00.000Z');
     const firstHistory = '02.0101.010.0401007', stoppedHistory = '02.0101.010.0401008', deletedHistory = '02.0101.010.0401009';
     const history = db.prepare(`insert into historical_drawing_numbers
       (full_code,brand_code,product_size_code,appearance_code,color_code,main_category_code,project_item_code,
@@ -113,6 +120,12 @@ test('new reservations display as pending across app reopen and change only on e
     await page.getByRole('button', { name: '查看 T40 图号库' }).click();
     await assertPending(page);
     await page.screenshot({ path: join(output, 'drawing-pending-detail.png') });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: baselineDrawing.fullCode, exact: true }).click();
+    await expect(panel(page).getByRole('heading', { name: '03 批次使用记录' })).toBeVisible();
+    await expect(panel(page).getByText('01.20261101', { exact: true })).toBeVisible();
+    await page.screenshot({ path: join(output, 'drawing-lifecycle-baseline.png') });
+
     await page.reload();
     await navigate(page, '图号库');
     await expect(page.getByRole('row', { name: new RegExp(reserved.full_code.replaceAll('.', '\\.')) })).toContainText('待启动');

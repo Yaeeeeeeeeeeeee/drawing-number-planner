@@ -559,6 +559,10 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
     {lifecycle?.events.length ? <ol>{lifecycle.events.map(event => <li key={`${event.batchId}:${event.kind}`}>
       {event.batchName} · {lifecycleLabels[event.kind]}{event.replacementCode && ` · ${event.replacementCode}`}
     </li>)}</ol> : <p className="muted-text">暂无批次使用记录</p>}
+    {!!lifecycle?.anomalies?.length && <ul>{lifecycle.anomalies.map(event => <li key={event.id}>
+      系统记录 · <time dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
+      {' · 批次快照异常 · '}{event.reason}
+    </li>)}</ul>}
     {!!lifecycle?.systemEvents?.length && <ul>{lifecycle.systemEvents.map(event => <li key={event.id}>
       系统记录 · <time dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
       {' · 人工业务状态变更为'}{drawingStatusPresentation({ status: event.newStatus as DrawingView['status'], deletedAt: null, deletionMode: null }).label}

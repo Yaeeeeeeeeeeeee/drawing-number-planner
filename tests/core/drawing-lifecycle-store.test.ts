@@ -57,3 +57,19 @@ it('preserves ambiguous candidate statuses while cancelling an independent slot'
   expect(status(2)).toBe('reserved');
   expect(status(3)).toBe('voided');
 });
+
+it('quarantines a switch in ordering that would move an older processed batch past the head', () => {
+  const service = new DrawingLifecycleStore(db);
+  const older = {...batch(1,[1]), businessDate:'2026-03-01'};
+  const head = {...batch(2,[2]), businessDate:'2026-01-01'};
+  service.observe('workspace','product',[older,head],clock);
+  const newcomer = {...batch(3,[]), sequenceNumber:null, businessDate:'2026-02-01'};
+  service.observe('workspace','product',[older,head,newcomer],clock);
+  expect(service.read('planned',2).latest?.reason).toBe('批次排序与已确认的历史顺序冲突');
+  expect(service.readState('planned',2,'workspace')).toBe('pending');
+  expect(service.read('planned',2).anomalies).toEqual([
+    expect.objectContaining({reason:'批次排序与已确认的历史顺序冲突',recordedAt:clock}),
+  ]);
+  expect(status(2)).toBe('reserved');
+  expect(db.prepare('select batch_id from drawing_lifecycle_heads').pluck().get()).toBe(2);
+});
