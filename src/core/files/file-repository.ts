@@ -159,8 +159,8 @@ export class FileRepository {
   scanChanges(id: number): FileScanChangesView | null { return this.history.changes(id); }
 
   replaceScan(records: FileScanRecord[], historicalCodes: HistoricalDrawingScanRecord[], scannedAt: string,
-    qrRecords?: QrFileScanRecord[], workspaceKey?: string, scope: FileScanScope = { kind: 'workspace' }, observedDirectories?: readonly string[]): {
-    missing: number; historicalRegistered: number; scan: FileScanRunView;
+    qrRecords?: QrFileScanRecord[], workspaceKey?: string, scope: FileScanScope = { kind: 'workspace' }, observedDirectories?: readonly string[], emptyDirectories?: ReadonlyMap<string,string>, confirmedEmptyToken?: string): {
+    missing: number; historicalRegistered: number; scan: FileScanRunView; lifecycle?: ReturnType<typeof reconcileDrawingLifecycleScan>;
   } {
     const directories = scope.kind === 'products' ? normalizeProductDirectories(scope.productDirectories) : undefined;
     if (directories && qrRecords !== undefined) throw new Error('产品 PDF 扫描不能替换二维码索引');
@@ -417,10 +417,11 @@ export class FileRepository {
         insertQrChange.run({ scanRunId: scanRun.id, changeType: difference.type, fileIndexId,
           relativePath: difference.relativePath, previousRelativePath: difference.previousRelativePath, fileName: snapshot.fileName });
       }
+      let lifecycle: ReturnType<typeof reconcileDrawingLifecycleScan> | undefined;
       if (workspaceKey !== undefined) {
         this.management().reconcileMoves(workspaceKey, previous.map(file => ({...file,isPresent:file.isPresent===1})), current, differences, scannedAt, directories);
         this.management().reconcile(workspaceKey, scanRun.id);
-        if (observedDirectories) reconcileDrawingLifecycleScan(this.db, workspaceKey, observedDirectories, scanRun.id, scannedAt);
+        if (observedDirectories) lifecycle = reconcileDrawingLifecycleScan(this.db, workspaceKey, observedDirectories, scanRun.id, scannedAt, emptyDirectories, confirmedEmptyToken);
       }
       // Scope changes do not authorize index cleanup. Unobserved legacy paths
       // retain their IDs, presence and historical/manual relationships.
@@ -428,7 +429,7 @@ export class FileRepository {
       // Read the committed-result candidate while rollback is still possible.
       const scan = this.history.latest();
       if (!scan || scan.id !== scanRun.id) throw new Error('扫描结果与本次写入记录不一致');
-      return { missing, historicalRegistered, scan };
+      return { missing, historicalRegistered, scan, lifecycle };
     }).immediate();
   }
 

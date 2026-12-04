@@ -32,7 +32,7 @@ interface LifecycleEvent {
 }
 
 export class DrawingLifecycleStore {
-  constructor(private readonly db: PlannerDatabase) {}
+  constructor(private readonly db: PlannerDatabase, private readonly reportIssue?: (reason:string) => void) {}
 
   /** The caller supplies observations from a successful traversal. Incomplete attribution only supports positive evidence. */
   observe(workspace: string, scope: string, batches: readonly VerifiedDrawingBatch[], time: string, evidence = { complete: true }): void {
@@ -56,7 +56,7 @@ export class DrawingLifecycleStore {
       }
       const selected = selectLatestBusinessBatch([...batches]);
       if (selected.status !== 'selected') {
-        if (head) this.flagScope(workspace, scope, '无法确定批次业务顺序', time);
+        this.flagScope(workspace, scope, '无法确定批次业务顺序', time);
         return;
       }
       if (observed.size !== batches.length) throw new Error('批次快照包含重复批次');
@@ -71,9 +71,10 @@ export class DrawingLifecycleStore {
         add.run(workspace,scope,drawing.origin,drawing.id,kind,batch.id,batch.name,batch.sequenceNumber,batch.businessDate,time,replacement?.origin ?? null,replacement?.id ?? null);
       const sequence = batches.every(batch => batch.sequenceNumber !== null && Number.isFinite(batch.sequenceNumber));
       const rank = (batch: VerifiedDrawingBatch) => sequence ? batch.sequenceNumber! : Date.parse(batch.businessDate!);
-      const oldHead = head ? observed.get(head.id)! : latest;
+      const ordered = [...batches].sort((a,b) => rank(a)-rank(b));
+      const oldHead = head ? observed.get(head.id)! : ordered[0];
       if (batches.some(batch => batch.id !== oldHead.id && rank(batch) === rank(oldHead))) {
-        if (head) this.flagScope(workspace, scope, '当前有效批次的顺序不唯一', time);
+        this.flagScope(workspace, scope, '当前有效批次的顺序不唯一', time);
         return;
       }
       if (head && stored.some(batch => rank(observed.get(batch.id)!) > rank(oldHead))) {
@@ -82,7 +83,7 @@ export class DrawingLifecycleStore {
       }
       const processed = new Set(stored.map(batch => batch.id));
       const unseen = batches.filter(batch => !processed.has(batch.id)).sort((a,b) => rank(a)-rank(b));
-      const newBatches = head ? unseen.filter(batch => rank(batch) > rank(oldHead)) : [];
+      const newBatches = unseen.filter(batch => rank(batch) > rank(oldHead));
       if (newBatches.some((batch,index) => index > 0 && rank(batch) === rank(newBatches[index-1]))) {
         this.flagScope(workspace, scope, '后续批次的顺序不唯一', time);
         return;
@@ -94,7 +95,10 @@ export class DrawingLifecycleStore {
         Boolean(alreadyAppeared.get(workspace,scope,drawing.origin,drawing.id,batch.id)) || this.writeStatus(drawing, true);
 
       if (!evidence.complete) {
-        if (!head) return;
+        if (!head) {
+          this.reportIssue?.('批次证据不完整，暂不能建立首条基线');
+          return;
+        }
         this.flagScope(workspace, scope, '批次识别或图号、产品及外观归属待确认', time);
         if (newBatches.at(-1)?.id !== latest.id) return;
         const previousIdentities = new Set(batches.filter(batch => batch.id !== latest.id)
@@ -116,10 +120,11 @@ export class DrawingLifecycleStore {
 
       for (const batch of unseen) {
         save.run(workspace, scope, batch.id, batch.fingerprint, JSON.stringify(batch.drawings));
-        if (batch.id === latest.id && !head) {
+        if (batch.id === oldHead.id && !head) {
           for (const change of compareClosedBatches([], batch.drawings)) {
-            if (change.kind === 'appeared') event(change.current, 'baseline', batch);
+            if (change.kind === 'appeared' && activate(change.current,batch)) event(change.current, 'baseline', batch);
             if (change.kind === 'pending') {
+              this.reportIssue?.('同组存在多个候选图号或颜色不一致');
               for (const drawing of change.current) event(drawing, 'pending', batch);
             }
           }
@@ -157,6 +162,7 @@ export class DrawingLifecycleStore {
               }
               break;
             case 'pending':
+              this.reportIssue?.('同组存在多个候选图号或颜色不一致');
               for (const drawing of [...change.previous, ...change.current]) event(drawing, 'pending', batch);
           }
         }
@@ -187,6 +193,7 @@ export class DrawingLifecycleStore {
   }
 
   flagScope(workspace: string, scope: string, reason: string, time: string): void {
+    this.reportIssue?.(reason);
     const changed = this.db.prepare(`update drawing_lifecycle_heads set reason=? where workspace=? and scope=?
       and reason is not ? and reason is not '已处理批次的文件清单发生变化'`).run(reason,workspace,scope,reason);
     if (!changed.changes) return;

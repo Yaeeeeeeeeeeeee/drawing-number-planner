@@ -20,6 +20,7 @@ import type { LocalTaskProgress, TaskContext } from '../tasks/task-types.js';
 import type { DirectoryScanSnapshot, WorkspaceScanOptions } from './pdf-scanner.js';
 
 export interface FileScanSummary {
+  lifecycle?: ReturnType<typeof import("../../core/drawings/drawing-lifecycle-scan.js").reconcileDrawingLifecycleScan>;
   total: number; matched: number; pending: number; unmatched: number; conflict: number; historicalRegistered: number;
   source: number; outlined: number; missing: number; scanId: number; currentTotal: number;
   comparison: FileScanRunView; scannedAt: string;
@@ -212,6 +213,19 @@ export class FileService {
     return { workspaceRoot: this.settings.get().workspaceRoot, counts: this.repository.indexCounts() };
   }
 
+  async confirmEmptyBatch(scanId: number, batchId: number) {
+    const result = this.recentScan?.result;
+    const workspace = pdfWorkspaceKey(this.settings.get().workspaceRoot);
+    const candidate = result?.lifecycle?.emptyCandidates.find(batch => batch.id === batchId);
+    if (this.recentScan?.status !== 'completed' || result?.scanId !== scanId || !candidate ||
+        result.lifecycle?.workspace !== workspace || this.repository.latestScan()?.id !== scanId) {
+      throw new FileError('PDF_PREVIEW_STALE', '空批次预览已失效，请重新扫描后确认');
+    }
+    const previous = this.recentScan;
+    return this.scanScope(previous.scope, {source:previous.source, productId:previous.productId, category:previous.category},
+      undefined, undefined, candidate.token);
+  }
+
   async scan(context?: TaskContext): Promise<FileScanSummary> {
     return this.scanScope({ kind: 'workspace' }, { source: 'workspace' }, context);
   }
@@ -225,7 +239,7 @@ export class FileService {
   }
 
   private async scanScope(scope: FileScanScope, origin: ScanOrigin, context?: TaskContext,
-    prepare?: ScanDirectoryResolver): Promise<FileScanSummary> {
+    prepare?: ScanDirectoryResolver, confirmedEmptyToken?: string): Promise<FileScanSummary> {
     if (this.closing) throw new FileError('SCAN_STOPPING', '本地服务正在停止，暂时不能扫描');
     if (this.activeScan) {
       const owner = this.activeScan;
@@ -374,8 +388,9 @@ export class FileService {
       execution.status = 'finalizing';
       execution.progress = { ...execution.progress, phase: 'finalizing', message: '正在安全提交' };
       execution.lastProgressAt = new Date().toISOString();
-      const { missing, historicalRegistered, scan: completedScan } = this.repository.replaceScan(
+      const { missing, historicalRegistered, lifecycle, scan: completedScan } = this.repository.replaceScan(
         records, historicalCodes, scannedAt, undefined, pdfWorkspaceKey(workspaceRoot), scope, [...directories.keys()].map(path => relative(workspaceRoot, path)),
+        new Map([...directories].filter(([,snapshot]) => snapshot.empty).map(([path,snapshot]) => [toWorkspacePathKey(relative(workspaceRoot,path)),JSON.stringify(snapshot)])), confirmedEmptyToken,
       );
       const result: FileScanSummary = { total: records.length,
         matched: records.filter((file) => file.matchStatus === 'matched').length,
@@ -385,7 +400,7 @@ export class FileService {
         source: records.filter((file) => file.conversionType === 'source').length,
         outlined: records.filter((file) => file.conversionType === 'outlined').length,
         missing, historicalRegistered, scanId: completedScan.id, currentTotal: completedScan.currentTotal,
-        comparison: completedScan, scannedAt };
+        comparison: completedScan, lifecycle, scannedAt };
       execution.status = 'completed';
       execution.result = result;
       return result;

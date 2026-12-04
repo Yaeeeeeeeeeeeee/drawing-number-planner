@@ -636,6 +636,20 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
         placeholder="请输入本机资料库目录" onChange={(event) => { setRootInput(event.target.value); setMessage(''); setError(''); }} /></label>
       <button className="secondary-button" type="button" disabled={saving || scanning || !rootInput.trim()} onClick={() => void saveRoot()}>{saving ? '保存中…' : '保存根目录'}</button>
     </section>
+    {currentSummary?.lifecycle && <details><summary>生命周期扫描诊断 · #{currentSummary.scanId}</summary>
+      <p>发现批次 {currentSummary.lifecycle.discovered} · 已识别 {currentSummary.lifecycle.recognized} · 产品归属明确 {currentSummary.lifecycle.productResolved} · 路径已登记 {currentSummary.lifecycle.registered}</p>
+      <p>有效定稿 {currentSummary.lifecycle.outlined} · 外观已确认 {currentSummary.lifecycle.appearanceConfirmed} · 外观待确认 {currentSummary.lifecycle.appearancePending}</p>
+      <p>新增快照 {currentSummary.lifecycle.newSnapshots} · 新增基线 {currentSummary.lifecycle.newBaselines} · 新增时间轴事件 {currentSummary.lifecycle.newEvents}</p>
+      {currentSummary.lifecycle.emptyCandidates?.map(batch => <p key={batch.id}>{batch.path} <button type="button" className="secondary-button" disabled={scanning || !api.confirmEmptyBatch} onClick={async()=>{
+        if (!api.confirmEmptyBatch || !window.confirm(`确认「${batch.path}」已结案且确实为空？重新扫描核实后，系统可停用上一批次的物料。`)) return;
+        try {
+          const result = await api.confirmEmptyBatch(currentSummary.scanId,batch.id);
+          setSummary(result);
+          publishSuccessfulFileScan(api,scanRunFromSummary(result));
+        } catch (reason) { setError(reason instanceof Error ? reason.message : '空批次确认失败'); }
+      }}>确认空批次已结案</button></p>)}
+      {Object.entries(currentSummary.lifecycle.reasons).map(([reason,count])=><p key={reason}>{reason} · {count}</p>)}
+    </details>}
     {currentScan && <>
       <section className="scan-summary" aria-label="当前资料库状态"><strong>{scanIncomplete?'上次完成扫描统计':productScan?'产品范围索引统计':'当前索引统计'}</strong><span>{currentScan.currentTotal} {productScan?'个所选产品范围 PDF 索引':mock ? '个索引文件（PDF / 二维码）' : '个本次扫描 PDF 索引'}</span><span className="files-stat-scope">{scanScopeLabel(currentScan.scope)}</span>
         {currentSummary&&<>

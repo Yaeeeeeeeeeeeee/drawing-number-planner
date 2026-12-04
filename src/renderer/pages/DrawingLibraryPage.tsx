@@ -87,6 +87,8 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   };
   useEffect(() => () => { if (diagnosis.current) diagnosis.current.request++; }, [api]);
   const [associationProduct,setAssociationProduct]=useState('');
+  const [associationVersion,setAssociationVersion] = useState('');
+  const [associationVersions,setAssociationVersions] = useState<Array<{id:number;label:string}>>([]);
   const [associationReason,setAssociationReason]=useState('');
   const [products, setProducts] = useState<ProductView[]>([]);
   const [navigationBatches, setNavigationBatches] = useState<DrawingNavigationBatchView[]>([]);
@@ -94,6 +96,18 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   const loadingMore=useRef<number|null>(null),exhausted=useRef(false);
   const [loadMoreError,setLoadMoreError]=useState('');
   const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setAssociationVersion('');
+    setAssociationVersions([]);
+    if (editing && associationProduct && api.listAppearanceVersions) {
+      api.listAppearanceVersions(Number(associationProduct)).then(list => {
+        if (current) setAssociationVersions(list.items.filter(item => item.status !== 'draft'));
+      }).catch(error => { if (current) setError(String(error)); });
+    }
+    return () => { current = false; };
+  }, [api, editing, associationProduct]);
+
   const [staged, setStaged] = useState<Array<{pdfId:number;type:'source'|'outlined'}>>([]);
   useEffect(() => { if (!active) { detailRequest.current++; pdfRequest.current++; setSelected(null); setEditing(false); setStaged([]); setMaintaining(false); } }, [active]);
   const [filters, setFilters] = useState(emptyFilters);
@@ -420,8 +434,12 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   };
   const associationEditor = !mockMode && editing && selected && api.correctDrawingAssociation && <section className="drawing-association-editor" aria-label="产品关联修正"><h3>产品关联修正</h3>
       <select aria-label="关联产品型号" value={associationProduct} onChange={event=>setAssociationProduct(event.target.value)}><option value="">请选择产品</option>{products.map(p=><option key={p.id} value={p.id}>{p.sku} · {p.model} · {p.productCategory} · ID {p.id}</option>)}</select>
+      {api.listAppearanceVersions && <label>关联外观版本<select value={associationVersion} onChange={event=>setAssociationVersion(event.target.value)}>
+        <option value="">仅确认产品归属</option>
+        {associationVersions.map(version=><option key={version.id} value={version.id}>{version.label}</option>)}
+      </select></label>}
       <input aria-label="关联修正原因" value={associationReason} onChange={event=>setAssociationReason(event.target.value)} placeholder="核对依据与修正原因" />
-      <button type="button" disabled={maintaining||!associationProduct||!associationReason.trim()} onClick={()=>{setMaintaining(true);void api.correctDrawingAssociation!({signedId:selected.id,productId:Number(associationProduct),appearanceVersionId:null,reason:associationReason,confirmed:true}).then(async(result)=>{setAssociationResult(result);await refreshDetail(selected.id);await refreshCurrentQuery();setEditing(false);}).catch(reason=>setError(reason instanceof Error?reason.message:'关联修正失败')).finally(()=>setMaintaining(false));}}>确认修正关联</button></section>;
+      <button type="button" disabled={maintaining||!associationProduct||!associationReason.trim()} onClick={()=>{setMaintaining(true);void api.correctDrawingAssociation!({signedId:selected.id,productId:Number(associationProduct),appearanceVersionId:associationVersion?Number(associationVersion):null,reason:associationReason,confirmed:true}).then(async(result)=>{setAssociationResult(result);await refreshDetail(selected.id);await refreshCurrentQuery();setEditing(false);}).catch(reason=>setError(reason instanceof Error?reason.message:'关联修正失败')).finally(()=>setMaintaining(false));}}>确认修正关联</button></section>;
   const forceReleaseAction = selected && !mockMode && (!selected.deletedAt || selected.deletionMode === 'retain_occupied') ? <DrawingForceRelease key={selected.id} api={api} signedId={selected.id} disabled={maintaining} onError={setError} onReleased={async()=>{setSelected(null);setDeletionPreview(null);await refreshCurrentQuery();}}/> : null;
   const detailPanel = selected ? <DrawingDetailPanel forceReleaseAction={forceReleaseAction} key={`${selected.id}-${detailRequest.current}`} associationEditor={associationEditor} onNavigateBom={onNavigateBom} selected={selected} contextBatchId={scope.batchId} contextProductId={scope.productId} editing={editing} onManage={() => {setEditing(true); setError('');}} onCancelManage={() => {setEditing(false); setStaged([]); setDeletionPreview(null); setError('');}} onSave={() => void saveAssociations()} staged={staged} onNavigatePdf={onNavigatePdf ? () => onNavigatePdf({fullCode:selected.fullCode,...((scope.productId ?? selected.productId) != null ? {productId:scope.productId ?? selected.productId!} : {}),...(scope.batchId ? {materialBatchId:scope.batchId} : {})}) : undefined} errorMessage={error} previewOnly={mockMode} maintaining={maintaining || mockMode}
         pdfKeyword={pdfKeyword} setPdfKeyword={setPdfKeyword} pdfCandidates={pdfCandidates} selectedPdfId={selectedPdfId}

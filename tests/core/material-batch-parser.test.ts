@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseMaterialBatch } from '../../src/core/files/material-batch-parser';
+import { parseMaterialBatch, parseMaterialBatchDirectory } from '../../src/core/files/material-batch-parser';
 
 const productionRoot = '03.量产后的变更文件（已量产的产品看最新日期）';
 
@@ -59,3 +59,15 @@ it('does not turn excluded historical production aliases into new batches', () =
   expect(parseMaterialBatch('吸尘器/AKVCH010JP-H10/03.量产后的变更明细（已量产的产品看最新日期）/00.首批大货/铭牌.pdf'))
     .toBeNull();
 });
+
+it.each(['冰柜','冰箱','空气炸锅','吸尘器','洗碗机','洗衣机','制冰机'])(
+  'uses the same batch for an observed directory and its indexed PDFs in %s', category => {
+    for (const name of ['00.首批大货','01.20250806','02.20250922','03.20260422','04.20261105']) {
+      const directory = [category,'SKU-MODEL',productionRoot,name].join('/');
+      const observed = parseMaterialBatchDirectory(directory);
+      expect(observed).toMatchObject({name,recognitionStatus:'recognized'});
+      expect(parseMaterialBatch(directory + '/附件/定稿.pdf')).toEqual(observed);
+      expect(parseMaterialBatchDirectory(directory + '/附件')).toBeNull();
+    }
+  }
+);

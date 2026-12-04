@@ -18,13 +18,13 @@ const batch = (id: number, ids: number[]) => ({ id, name: `批次 ${id}`, sequen
 const clock = '2026-12-03T09:00:00.000Z';
 const status = (id: number) => db.prepare('select status from drawing_numbers where id=?').pluck().get(id);
 
-it('baselines without a status write, replaces, cancels, and restores with append-only events', () => {
+it('activates a verified baseline, replaces, cancels, and restores with append-only events', () => {
   const service = new DrawingLifecycleStore(db);
   service.observe('workspace', '1:1', [batch(1, [2])], clock);
-  expect(status(2)).toBe('reserved');
+  expect(status(2)).toBe('active');
   service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1])], clock);
   expect(service.read('planned', 2).state).toBe('replaced');
-  expect(status(2)).toBe('reserved');
+  expect(status(2)).toBe('active');
   service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1]), batch(3, [])], clock);
   expect(status(1)).toBe('voided');
   service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1]), batch(3, []), batch(4, [1])], clock);
@@ -40,7 +40,7 @@ it('does not duplicate history and quarantines a changed processed snapshot', ()
   expect(service.read('planned', 2).events).toHaveLength(1);
   service.observe('workspace', '1:1', [batch(1,[1]),batch(2,[1]),batch(3,[3])], clock);
   expect(service.read('planned', 2).state).toBe('pending');
-  expect(status(2)).toBe('reserved');
+  expect(status(2)).toBe('active');
   expect(service.read('planned', 3).events).toHaveLength(0);
 });
 
@@ -70,7 +70,7 @@ it('quarantines a switch in ordering that would move an older processed batch pa
   expect(service.read('planned',2).anomalies).toEqual([
     expect.objectContaining({reason:'批次排序与已确认的历史顺序冲突',recordedAt:clock}),
   ]);
-  expect(status(2)).toBe('reserved');
+  expect(status(2)).toBe('active');
   expect(db.prepare('select batch_id from drawing_lifecycle_heads').pluck().get()).toBe(2);
 });
 
@@ -97,7 +97,7 @@ it('keeps the head and business state when new batches tie at the highest sequen
   service.observe('workspace','product',[baseline,batch(2,[]),{...batch(3,[1]),sequenceNumber:2}],clock);
   expect(service.read('planned',2).state).toBe('pending');
   expect(service.read('planned',2).latest?.reason).toBe('无法确定批次业务顺序');
-  expect(status(2)).toBe('reserved');
+  expect(status(2)).toBe('active');
 });
 
 it('does not use positive evidence before a baseline or when batch order conflicts', () => {
@@ -128,4 +128,15 @@ it('preserves a manual stop when an already used positive observation becomes a 
   expect(service.read('planned',1).state).toBe('replaced');
   expect(service.read('planned',2).state).toBe('current');
   expect(service.read('planned',2).events.map(event=>event.kind)).toEqual(['appeared']);
+});
+
+it('replays all verified batches in business order on the very first scan', () => {
+  const service = new DrawingLifecycleStore(db);
+  const history = [batch(4,[]),batch(2,[2]),batch(1,[1]),batch(3,[1])];
+  for (let pass=0; pass<2; pass++) {
+    service.observe('workspace','product',history,clock);
+    expect(service.read('planned',1).events.map(event=>event.kind))
+      .toEqual(['baseline','replaced','restored','cancelled']);
+    expect(status(1)).toBe('voided');
+  }
 });

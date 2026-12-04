@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/db/database';
@@ -50,7 +50,7 @@ it('derives lifecycle from real closed directories, including an observed empty 
     const lifecycle=new DrawingLifecycleStore(db);
     await service.scan();
     expect(lifecycle.read('planned',id).state).toBe('current');
-    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('reserved');
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
     const bom=new BomService(db);
     const items=[{ projectItemId:project, drawingId:id, usesWhiteMaterial:false }];
     const bomInput={productId:p.id,appearanceVersionId,businessChangeDate:'2026-01-01',expectedCurrentVersionId:null,items};
@@ -79,7 +79,18 @@ it('derives lifecycle from real closed directories, including an observed empty 
     expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
     expect(readFileSync(replacementPdf,'utf8')).toBe('%PDF 生命周期夹具');
     mkdirSync(join(base,'04.20260404'));
-    await service.scan();
+    const emptyScan = await service.scan();
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
+    const [candidate] = emptyScan.lifecycle!.emptyCandidates;
+    const notePath=join(base,'04.20260404','资料尚未齐全.txt');
+    writeFileSync(notePath,'等待定稿');
+    const changed=await service.confirmEmptyBatch(emptyScan.scanId,candidate.id);
+    expect(changed.lifecycle!.emptyCandidates).toHaveLength(0);
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
+    await expect(service.confirmEmptyBatch(emptyScan.scanId,candidate.id)).rejects.toThrow(/失效/);
+    unlinkSync(notePath);
+    const fresh=await service.scan();
+    await service.confirmEmptyBatch(fresh.scanId,fresh.lifecycle!.emptyCandidates[0].id);
     expect(lifecycle.read('planned',id)).toMatchObject({state:'cancelled',latest:{batchName:'04.20260404'}});
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('voided');
     expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
@@ -150,4 +161,29 @@ it('derives lifecycle from real closed directories, including an observed empty 
     db.close();
     rmSync(dir,{recursive:true,force:true});
   }
+});
+
+it('uses the PDF index batch and product identity across seven category directories', async () => {
+  const root = mkdtempSync(join(tmpdir(),'planner-seven-categories-'));
+  const db = openDatabase(':memory:');
+  try {
+    migrateDatabase(db,{databaseExists:false,createBackup(){}});
+    const dict = new DictionaryService(db);
+    const brandId = dict.create({type:'brand',code:'02',name:'测试品牌'}).id;
+    const productSizeId = dict.create({type:'product_size',code:'0101',name:'测试尺寸'}).id;
+    const defaultAppearanceId = dict.create({type:'appearance',code:'01',name:'测试外观'}).id;
+    const categories = ['冰柜','冰箱','空气炸锅','吸尘器','洗碗机','洗衣机','制冰机'];
+    for (const [index,productCategory] of categories.entries()) {
+      const sku = 'S'+index, model = 'M'+index;
+      new ProductService(db).create({sku,model,brandId,productSizeId,defaultAppearanceId,productCategory});
+      const batch = join(root,productCategory,sku+'-'+model,'03.量产后的变更文件（已量产的产品看最新日期）','00.首批大货');
+      mkdirSync(batch,{recursive:true});
+      writeFileSync(join(batch,'定稿（转曲）.pdf'),'%PDF-1.4\n合成');
+    }
+    const settings = new WorkspaceSettingsStore(join(root,'settings.json'));
+    settings.setWorkspaceRoot(root);
+    const result = await new FileService(new FileRepository(db),settings).scan();
+    expect(result.lifecycle).toMatchObject({discovered:7,recognized:7,productResolved:7,registered:7,newEvents:0});
+    expect(db.prepare('select count(distinct material_batch_id) from pdf_files').pluck().get()).toBe(7);
+  } finally { db.close(); rmSync(root,{recursive:true,force:true}); }
 });

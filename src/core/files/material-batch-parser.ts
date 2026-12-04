@@ -25,7 +25,14 @@ function dateClassification(name: string): { businessDate: string | null; warnin
 export function parseMaterialBatch(relativeFilePath: string): ParsedMaterialBatch | null {
   const normalized = win32.normalize(relativeFilePath.replace(/\//g, '\\'));
   const segments = normalized.split('\\').filter(Boolean);
-  if (segments.length < 5 || !isProductionChangeDirectory(segments[2])) return null;
+  if (segments.length < 5) return null;
+  return parseMaterialBatchDirectory(segments.slice(0,4).join('\\'));
+}
+
+export function parseMaterialBatchDirectory(directory: string): ParsedMaterialBatch | null {
+  const normalized = win32.normalize(directory);
+  const segments = normalized.split('\\').filter(Boolean);
+  if (segments.length !== 4 || !isProductionChangeDirectory(segments[2])) return null;
 
   const name = segments[3];
   const numbered = /^(\d{2})\.(.+)$/.exec(name);

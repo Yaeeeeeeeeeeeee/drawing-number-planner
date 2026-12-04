@@ -14,6 +14,7 @@ export interface ScannedPdfFile {
 }
 
 export interface DirectoryScanSnapshot {
+  empty?: boolean;
   device: number; inode: number; modifiedAtMs: number; changedAtMs: number;
 }
 
@@ -62,9 +63,9 @@ export async function scanPdfWorkspace(rootInput: string, options: WorkspaceScan
     options.signal?.throwIfAborted();
     const directoryStats = observed(await lstat(directory));
     if (!directoryStats.isDirectory() || directoryStats.isSymbolicLink()) throw new Error('资料目录无法完整观察');
-    options.onDirectoryObserved?.(directory, { device: directoryStats.dev, inode: directoryStats.ino,
-      modifiedAtMs: directoryStats.mtimeMs, changedAtMs: directoryStats.ctimeMs });
     const entries = observed(await readdir(directory, { withFileTypes: true }));
+    options.onDirectoryObserved?.(directory, { device: directoryStats.dev, inode: directoryStats.ino,
+      modifiedAtMs: directoryStats.mtimeMs, changedAtMs: directoryStats.ctimeMs, empty: entries.length === 0 });
     entries.sort((left, right) => left.name.localeCompare(right.name, 'en-US'));
     const depth = relative(root, directory).split(/[\\/]+/).filter(Boolean).length;
     for (const entry of entries) {

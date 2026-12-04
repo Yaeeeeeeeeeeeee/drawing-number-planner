@@ -190,6 +190,7 @@ export interface WorkspaceSettingsView {
   workspaceRoot: string | null; configured: boolean; available: boolean;
 }
 export interface PdfScanSummaryView {
+  lifecycle?: ReturnType<typeof import("../../core/drawings/drawing-lifecycle-scan.js").reconcileDrawingLifecycleScan>;
   total: number; matched: number; pending: number; historicalRegistered: number; unmatched: number;
   conflict: number; source: number; outlined: number; missing: number; scanId: number; currentTotal: number;
   comparison: FileScanComparisonView; scannedAt: string;
@@ -462,6 +463,7 @@ export interface PlannerApi extends AppearanceApi, BomAppearanceApi, Partial<Dra
   updateWorkspaceSettings(workspaceRoot: string): Promise<WorkspaceSettingsView>;
   scanPdfFiles(): Promise<PdfScanSummaryView>;
   getPdfFilePresence?(id:number):Promise<PdfPresenceView>;
+  confirmEmptyBatch?(scanId:number,batchId:number): Promise<PdfScanSummaryView>;
   getPdfScanStatus?(): Promise<ScanStatusView>;
   getLatestFileScan(): Promise<FileScanRunView | null>;
   getFileScanChanges(id: number): Promise<FileScanChangesView>;
@@ -761,6 +763,7 @@ export const apiClient: PlannerApi = {
   updateWorkspaceSettings: (workspaceRoot) => request('/api/files/settings', json('PUT', { workspaceRoot })),
   scanPdfFiles: () => runLocalTask('workspace_scan', {}),
   getPdfFilePresence:id=>request(`/api/files/${id}/presence`),
+  confirmEmptyBatch: (scanId,batchId) => request('/api/files/scans/confirm-empty',json('POST',{scanId,batchId,confirmed:true})),
   getPdfScanStatus: () => request('/api/files/scans/status'),
   getLatestFileScan: () => request('/api/files/scans/latest'),
   getFileScanChanges: (id) => request(`/api/files/scans/${id}/changes`),

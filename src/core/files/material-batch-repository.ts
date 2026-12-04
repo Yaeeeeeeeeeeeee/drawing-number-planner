@@ -3,6 +3,15 @@ import { materialDirectoryScopeSql } from './material-directory-sql.js';
 import type { PlannerDatabase } from '../../db/database.js';
 import type { MaterialBatchDeletionReference, ParsedMaterialBatch } from './material-batch-types.js';
 
+export function findBatchProduct(db: PlannerDatabase, context: ParsedMaterialBatch['directoryContext']) {
+    const products = context
+      ? db.prepare('select id, deleted_at as deletedAt from products where sku = ? collate nocase and model = ?')
+        .all(context.sku, context.model) as Array<{ id: number; deletedAt: string | null }>
+      : [];
+    const exited = products.some((product) => product.deletedAt !== null);
+    return {productId: !exited && products.length === 1 ? products[0].id : null, exited};
+}
+
 export class MaterialBatchRepository {
   constructor(private readonly db: PlannerDatabase) {}
 
@@ -77,11 +86,7 @@ export class MaterialBatchRepository {
 
   upsert(batch: ParsedMaterialBatch, scannedAt: string, scanRunId: number): number {
     const context = batch.directoryContext;
-    const products = context
-      ? this.db.prepare('select id, deleted_at as deletedAt from products where sku = ? collate nocase and model = ?')
-        .all(context.sku, context.model) as Array<{ id: number; deletedAt: string | null }>
-      : [];
-    const exited = products.some((product) => product.deletedAt !== null);
+    const {productId, exited} = findBatchProduct(this.db, context);
     const row = this.db.prepare(`insert into material_batches
       (relative_path, product_directory, product_id, detected_product_category, detected_sku, detected_model,
        name, sequence_number, business_date, recognition_status, classification_warning,
@@ -105,7 +110,7 @@ export class MaterialBatchRepository {
       returning id`).get({
       relativePath: batch.relativePath,
       productDirectory: batch.productDirectory,
-      productId: !exited && products.length === 1 ? products[0].id : null,
+      productId,
       exited: exited ? 1 : 0,
       productCategory: context?.productCategory ?? null,
       sku: context?.sku ?? null,

@@ -2,7 +2,7 @@ import {QrCodesPage,type ProductQrWorkspace} from './QrCodesPage';
 import {ChevronDown,ChevronRight} from 'lucide-react';
 import {isQrPurposeApplicable} from '../../core/qr/qr-applicability';
 import './v4-page-tables.css';
-import type { ProductVersionTarget } from './products/ProductAppearancePanel';
+import { ProductAppearancePanel, type ProductVersionTarget } from './products/ProductAppearancePanel';
 import type { AppearanceApi } from '../data/appearance-client';
 import './products/product-appearance.css';
 import { productQrPurposes, type ProductQrTarget } from './products/product-qr-navigation';
@@ -38,7 +38,7 @@ export function ProductsPage({integrateQr, ...props}:ProductsPageProps) {
     renderProducts={workspace=><ProductsWorkspace {...props} qrWorkspace={workspace}/>}/>;
   return <ProductsWorkspace {...props}/>;
 }
-function ProductsWorkspace({api,onOpenQr,active=true,qrWorkspace}:ProductsPageProps&{qrWorkspace?:ProductQrWorkspace}) {
+function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:ProductsPageProps&{qrWorkspace?:ProductQrWorkspace}) {
   const [queryState, setQueryState] = useState<QueryState>('idle');
   const [queryError, setQueryError] = useState('');
   const [queriedFilters, setQueriedFilters] = useState<Record<string, string | number>>({ status: 'all' });
@@ -108,13 +108,15 @@ function ProductsWorkspace({api,onOpenQr,active=true,qrWorkspace}:ProductsPagePr
     setQrCodes((current) => [...current.filter((item) => item.productId !== productId), ...result.items]);
   };
 
+  const [colors,setColors] = useState<DictionaryItemView[]>([]);
   const readDictionaries = () => Promise.all([
     api.listDictionaries('brand', false),
     api.listDictionaries('product_size', false),
     api.listDictionaries('appearance', false),
+    api.listDictionaries('color', false),
   ]);
-  const applyDictionaries = ([brandItems, sizeItems, appearanceItems]: DictionaryItemView[][]) => {
-    setBrands(brandItems); setSizes(sizeItems); setAppearances(appearanceItems); setDictionaryError('');
+  const applyDictionaries = ([brandItems, sizeItems, appearanceItems, colorItems]: DictionaryItemView[][]) => {
+    setColors(colorItems); setBrands(brandItems); setSizes(sizeItems); setAppearances(appearanceItems); setDictionaryError('');
   };
   const refreshDictionaries = async () => {
     const generation = ++dictionaryGeneration.current;
@@ -269,6 +271,7 @@ function ProductsWorkspace({api,onOpenQr,active=true,qrWorkspace}:ProductsPagePr
         {error && <p className="error-banner" role="alert">{error}</p>}
         {dictionaryFeedback}
         {productEditor}
+        {editingProduct && api.listAppearanceVersions && <ProductAppearancePanel key={editingProduct.id} editor api={api} product={editingProduct} appearances={appearances} colors={colors} onOpenVersion={onOpenVersion}/>}
     {editingProduct && <section className="product-maintenance" aria-label="产品状态与删除管理"><h2>产品管理</h2>
       <p>当前状态：{editingProduct.status === 'active' ? '启用中' : '已停用'}；删除前可分别选择占号及业务历史的处理方式，不删除实际文件。</p>
       <div className="row-actions"><button className="secondary-button" type="button" aria-label={`${editingProduct.status === 'active' ? '停用' : '启用'} ${editingProduct.model}`} onClick={() => void (editingProduct.status === 'active' ? deactivate(editingProduct) : activate(editingProduct))}>{editingProduct.status === 'active' ? '停用产品' : '重新启用产品'}</button>
