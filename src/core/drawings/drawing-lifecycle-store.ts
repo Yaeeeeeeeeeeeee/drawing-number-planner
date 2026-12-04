@@ -166,6 +166,26 @@ export class DrawingLifecycleStore {
     }).immediate();
   }
 
+  knownScopes(workspace: string, directory: string): string[] {
+    const prefix = directory + '|slot:';
+    return this.db.prepare(`select scope from drawing_lifecycle_heads
+      where workspace=? and (scope=? or substr(scope,1,?)=?)`)
+      .pluck().all(workspace,directory,prefix.length,prefix) as string[];
+  }
+
+  recordPending(workspace: string, origin: BatchDrawing['origin'], id: number, reason: string, time: string): void {
+    const scope = `drawing-pending:${origin}:${id}`;
+    if ((this.pendingReason(origin,id,workspace) ?? '') === reason) return;
+    this.db.prepare('insert into drawing_lifecycle_scope_events(workspace,scope,reason,recorded_at) values (?,?,?,?)')
+      .run(workspace,scope,reason,time);
+  }
+
+  private pendingReason(origin: BatchDrawing['origin'], id: number, workspace?: string): string | undefined {
+    return (this.db.prepare(`select reason from drawing_lifecycle_scope_events
+      where scope=? and (? is null or workspace=?) order by id desc limit 1`)
+      .pluck().get(`drawing-pending:${origin}:${id}`,workspace??null,workspace??null) as string | undefined) || undefined;
+  }
+
   flagScope(workspace: string, scope: string, reason: string, time: string): void {
     const changed = this.db.prepare(`update drawing_lifecycle_heads set reason=? where workspace=? and scope=?
       and reason is not ? and reason is not '已处理批次的文件清单发生变化'`).run(reason,workspace,scope,reason);
@@ -197,7 +217,7 @@ export class DrawingLifecycleStore {
       join drawing_lifecycle_heads h on h.workspace=e.workspace and h.scope=e.scope
       where e.workspace=? and e.origin=? and e.record_id=? and e.kind<>'historical'
       order by e.id desc limit 1`).get(workspace,origin,id) as Pick<LifecycleEvent,'kind'|'reason'> | undefined;
-    return versionStatus(latest);
+    return this.pendingReason(origin,id,workspace) ? 'pending' : versionStatus(latest);
   }
 
   read(origin: BatchDrawing['origin'], id: number, workspace?: string) {
@@ -211,7 +231,8 @@ export class DrawingLifecycleStore {
       from drawing_lifecycle_events e join drawing_lifecycle_heads h on h.workspace=e.workspace and h.scope=e.scope
       where origin=? and record_id=? and (? is null or e.workspace=?) order by e.id`).all(origin,id,workspace??null,workspace??null) as LifecycleEvent[];
     const latest = [...events].reverse().find(event => event.kind !== 'historical');
-    const state = versionStatus(latest);
+    const pendingReason = this.pendingReason(origin,id,workspace);
+    const state = pendingReason ? 'pending' as const : versionStatus(latest);
     const bySequence = events.every(event => event.sequenceNumber !== null);
     const byDate = events.every(event => event.businessDate !== null);
     if (bySequence || byDate) {
@@ -226,6 +247,6 @@ export class DrawingLifecycleStore {
         select 1 from drawing_lifecycle_events e
         where e.workspace=a.workspace and e.scope=a.scope and e.origin=? and e.record_id=?
       ) order by a.id`).all(workspace??null,workspace??null,origin,id) as {id:number;reason:string;recordedAt:string}[];
-    return { state, latest, events, systemEvents, anomalies };
+    return { state, latest, events, systemEvents, anomalies, pendingReason };
   }
 }

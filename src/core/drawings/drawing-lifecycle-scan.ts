@@ -4,6 +4,7 @@ import { parseMaterialBatch } from '../files/material-batch-parser.js';
 import { buildProductDirectory, isProductionChangeDirectory } from '../files/directory-policy.js';
 import { toWorkspacePathKey } from '../files/workspace-paths.js';
 import { resolveCanonicalProductId } from '../products/appearance-identity.js';
+import { resolveLifecycleAppearance } from './drawing-lifecycle-evidence.js';
 import { DrawingRepository } from './drawing-repository.js';
 import { DrawingLifecycleStore, type VerifiedDrawingBatch } from './drawing-lifecycle-store.js';
 import type { BatchDrawing } from './drawing-lifecycle-comparison.js';
@@ -16,6 +17,28 @@ interface IndexedFile {
   management: string;
   planned: number | null;
   historical: number | null;
+}
+
+interface UnconfirmedSlot {
+  mainCategoryId?: number | null;
+  projectItemId?: number | null;
+  versions?: number[];
+  reason: string;
+}
+
+interface ObservedBatch extends VerifiedDrawingBatch {
+  members: Array<{ drawing: BatchDrawing; file: IndexedFile }>;
+}
+
+function slotScope(directory: string, drawing: BatchDrawing): string {
+  return `${directory}|slot:${drawing.appearanceVersionId}:${drawing.mainCategoryId}:${drawing.projectItemId}`;
+}
+
+function issueAffectsScope(issue: UnconfirmedSlot, scope: string): boolean {
+  const [appearance,category,project] = scope.slice(scope.lastIndexOf('|slot:')+6).split(':').map(Number);
+  return (!issue.versions?.length || issue.versions.includes(appearance))
+    && (issue.mainCategoryId == null || issue.mainCategoryId === category)
+    && (issue.projectItemId == null || issue.projectItemId === project);
 }
 
 /** Called inside the PDF index transaction after traversal and fingerprint validation. */
@@ -53,7 +76,7 @@ export function reconcileDrawingLifecycleScan(
 
   const fileGroups = new Map<string, IndexedFile[]>();
   const blocked = new Set<string>();
-  const uncertain = new Set<string>();
+  const uncertain = new Map<string, UnconfirmedSlot[]>();
   const files = db.prepare(`select relative_path as path,content_sha256 as hash,match_status as match,
     conversion_type as conversion,management_state as management,drawing_id as planned,historical_drawing_id as historical
     from pdf_files where last_seen_scan_run_id=? and is_present=1 order by path_key`).all(scanId) as IndexedFile[];
@@ -70,9 +93,18 @@ export function reconcileDrawingLifecycleScan(
     fileGroups.set(key,rows);
   }
 
-  const batches = new Map<string, VerifiedDrawingBatch[]>();
+  const batches = new Map<string, ObservedBatch[]>();
   const drawings = new DrawingRepository(db);
   const lifecycle = new DrawingLifecycleStore(db);
+  const evidence = new Map<string, ReturnType<typeof resolveLifecycleAppearance>>();
+  const records = new Map<number, ReturnType<DrawingRepository['get']>>();
+  const pending = new Map<number, string>();
+  function addIssue(directory: string, issue: UnconfirmedSlot, signedId?: number) {
+    const issues = uncertain.get(directory) ?? [];
+    issues.push(issue);
+    uncertain.set(directory,issues);
+    if (signedId !== undefined && (issue.reason || !pending.has(signedId))) pending.set(signedId,issue.reason);
+  }
   const identity = db.prepare(`insert into drawing_lifecycle_batch_paths(workspace,path) values (?,?)
     on conflict(workspace,path) do update set path=excluded.path returning id`);
   for (const [path, batch] of parsed) {
@@ -87,38 +119,92 @@ export function reconcileDrawingLifecycleScan(
     }
     const sequence = batches.get(directory) ?? [];
     batches.set(directory,sequence);
-    const members: BatchDrawing[] = [];
+    const members: ObservedBatch['members'] = [];
     const rows = fileGroups.get(path) ?? [];
     for (const row of rows) {
       if (row.management === 'ignored' || row.conversion === 'source') continue;
-      const record = row.conversion === 'outlined' && row.match === 'matched' && row.hash && row.management === 'included'
-        && (row.planned !== null) !== (row.historical !== null)
-        ? drawings.get(row.planned ?? -row.historical!) : undefined;
-      if (!record || record.deletedAt || record.productId !== productId
-        || record.appearanceVersionId == null || record.mainCategoryId == null || record.projectItemId == null) {
-        uncertain.add(directory);
+      const signedId = row.planned ?? (row.historical === null ? undefined : -row.historical);
+      if (signedId !== undefined && !records.has(signedId)) records.set(signedId,drawings.get(signedId));
+      const record = signedId === undefined ? undefined : records.get(signedId);
+      if (!record || record.deletedAt || row.conversion !== 'outlined' || row.match !== 'matched' || !row.hash || row.management !== 'included') {
+        addIssue(directory,{reason:'定稿 PDF 的图号身份或扫描证据待确认'},signedId);
         continue;
       }
-      members.push({origin:record.origin,id:Math.abs(record.id),productId,
-        appearanceVersionId:record.appearanceVersionId,mainCategoryId:record.mainCategoryId,
-        projectItemId:record.projectItemId,colorCode:record.colorCode});
+      const evidenceKey = `${productId}:${record.id}`;
+      const confirmed = evidence.get(evidenceKey) ?? resolveLifecycleAppearance(db,record,productId);
+      evidence.set(evidenceKey,confirmed);
+      const mainCategoryId = record.mainCategoryId;
+      const projectItemId = record.projectItemId;
+      if (mainCategoryId == null || projectItemId == null || confirmed.id === undefined) {
+        const reason = mainCategoryId == null || projectItemId == null ? '图号的主类别或项目明细未匹配' : confirmed.reason!;
+        addIssue(directory,{reason,mainCategoryId,projectItemId,versions:confirmed.versions},record.id);
+        continue;
+      }
+      if (!pending.has(record.id)) pending.set(record.id,'');
+      members.push({drawing:{origin:record.origin,id:Math.abs(record.id),productId,
+        appearanceVersionId:confirmed.id,mainCategoryId,projectItemId,colorCode:record.colorCode},file:row});
     }
     const {id} = identity.get(workspace,path) as {id:number};
-    sequence.push({id,name:batch.name, sequenceNumber:batch.sequenceNumber,businessDate:batch.businessDate,drawings:members,
+    sequence.push({id,name:batch.name, sequenceNumber:batch.sequenceNumber,businessDate:batch.businessDate,members,drawings:members.map(member => member.drawing),
       contentFingerprint:createHash('sha256').update(JSON.stringify(rows.map(({path,hash}) => [path,hash]))).digest('hex'),
-      fingerprint:createHash('sha256').update(JSON.stringify([rows,members])).digest('hex')});
+      fingerprint:createHash('sha256').update(JSON.stringify([rows,members.map(member => member.drawing)])).digest('hex')});
   }
   for (const [directory, sequence] of batches) {
+    const scopes = lifecycle.knownScopes(workspace,directory);
+    const issues = uncertain.get(directory) ?? [];
     if (blocked.has(directory)) {
-      lifecycle.flagScope(workspace,directory,'批次识别或图号、产品及外观归属待确认',time);
-    } else {
-      lifecycle.observe(workspace,directory,sequence,time, { complete: !uncertain.has(directory) });
+      for (const scope of scopes) lifecycle.flagScope(workspace,scope,'批次目录或产品归属待确认',time);
+      continue;
+    }
+    const appearances = new Set(sequence.flatMap(batch => batch.drawings.map(drawing => drawing.appearanceVersionId)));
+    if (appearances.size > 1 && scopes.length) {
+      // The directory order alone does not prove that a later batch supersedes a different appearance.
+      const reason = '同一资料目录包含多个已确认外观，批次间适用范围待确认';
+      for (const scope of scopes) lifecycle.flagScope(workspace,scope,reason,time);
+      for (const batch of sequence) for (const {drawing} of batch.members) {
+        const id = drawing.origin==='planned' ? drawing.id : -drawing.id;
+        if (!pending.get(id)) pending.set(id,reason);
+      }
+      continue;
+    }
+    if (scopes.includes(directory) || (!scopes.length && !issues.length && appearances.size <= 1)) {
+      lifecycle.observe(workspace,directory,sequence,time,{complete:!issues.length});
+      continue;
+    }
+
+    // Uncertainty in an unrelated slot must not prevent a safe baseline. Keep the
+    // same scope on later scans, including empty batches that prove absence.
+    const relevant = new Set(scopes);
+    for (const batch of sequence) for (const drawing of batch.drawings) relevant.add(slotScope(directory,drawing));
+    for (const scope of relevant) {
+      const issue = issues.find(candidate => issueAffectsScope(candidate,scope));
+      if (issue) {
+        lifecycle.flagScope(workspace,scope,issue.reason,time);
+        for (const batch of sequence) for (const {drawing} of batch.members) {
+          if (slotScope(directory,drawing)===scope) pending.set(drawing.origin==='planned'?drawing.id:-drawing.id,issue.reason);
+        }
+        continue;
+      }
+      const slotBatches = sequence.map(batch => {
+        const members = batch.members.filter(({drawing}) => slotScope(directory,drawing)===scope);
+        return {...batch,drawings:members.map(member => member.drawing),
+          fingerprint:createHash('sha256').update(JSON.stringify(members)).digest('hex')};
+      });
+      const relevantBatches = appearances.size > 1 ? slotBatches.filter(batch => batch.drawings.length) : slotBatches;
+      lifecycle.observe(workspace,scope,relevantBatches,time);
     }
   }
   for (const directory of observedProducts) {
-    if (!batches.has(directory) && !blocked.has(directory)) lifecycle.flagScope(workspace,directory,'已处理批次的文件清单发生变化',time);
+    if (!batches.has(directory) && !blocked.has(directory)) {
+      for (const scope of lifecycle.knownScopes(workspace,directory)) {
+        lifecycle.flagScope(workspace,scope,'已处理批次的文件清单发生变化',time);
+      }
+    }
   }
   for (const directory of blocked) {
-    if (!batches.has(directory)) lifecycle.flagScope(workspace,directory,'批次识别或图号、产品及外观归属待确认',time);
+    if (!batches.has(directory)) for (const scope of lifecycle.knownScopes(workspace,directory)) {
+      lifecycle.flagScope(workspace,scope,'批次目录或产品归属待确认',time);
+    }
   }
+  for (const [id,reason] of pending) lifecycle.recordPending(workspace,id>0?'planned':'historical',Math.abs(id),reason,time);
 }

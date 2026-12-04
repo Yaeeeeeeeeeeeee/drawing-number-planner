@@ -1,16 +1,16 @@
 {
-  "updatedAt": "2026-12-04T11:20:37+08:00",
-  "branch": "codex/drawing-lifecycle-20261203",
-  "lastCommit": "2b61918",
+  "updatedAt": "2026-12-04T15:17:05+08:00",
+  "branch": "codex/lifecycle-legacy-baseline-fix",
+  "lastCommit": "553d13c",
   "execution": "图号库生命周期隔离开发，Schema 28 候选。V1.7 验收记录沿用历史口径。",
-  "current": "图号库详情以实际 03 批次展示纵向生命周期。",
-  "recent": "实际隔离批次验证 A→B→A、取消及 BOM/PDF 保留。",
-  "next": "核对 Chromium 截图及全量回归结果，等待业务实机验收。",
+  "current": "隔离复现并修复旧库历史图号缺外观关联时的 03 生命周期基线。",
+  "recent": "已确认的唯一外观证据支持独立槽位。缺外观、项目未匹配和共用证据显示待确认原因。",
+  "next": "用 Windows 实机和隔离副本验收。正式数据中缺少外观证据的记录等待确认。",
   "blockers": [
     "当前环境没有安装Adobe Illustrator，也未提供真实AIT；不能宣称真实版式、字体替代和PDF重新编辑验收。",
     "用户本地正式业务库和物理DPI不在开发环境。"
   ],
-  "tests": "生命周期和 Schema 28 专项 15 项通过，其他结果见本轮交付报告。",
+  "tests": "Schema 27 → 28、旧库实际扫描、历史保护及 Chromium 专项见交付证据。",
   "completionRule": "仅功能实现且对应验收测试通过才记为已完成；未完成项保持真实剩余工作。",
   "items": [
     {
@@ -927,6 +927,10 @@
     {
       "at": "2026-12-04T11:20:37+08:00",
       "message": "扩充图号生命周期时间轴与真实扫描链验证。"
+    },
+    {
+      "at": "2026-12-04T15:17:05+08:00",
+      "message": "修复 Windows 验收发现的旧库历史生命周期基线，不推断默认外观。"
     }
   ],
   "confirmedImplementation": {

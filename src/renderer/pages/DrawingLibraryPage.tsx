@@ -554,7 +554,7 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
       {latest && state === 'current' && <div><dt>当前有效批次</dt><dd>{latest.batchName}</dd></div>}
       {latest && state === 'replaced' && <div><dt>替代图号及批次</dt><dd>{latest.replacementCode ?? '未记录'} · {latest.batchName}</dd></div>}
       {latest && state === 'cancelled' && <div><dt>取消生效批次</dt><dd>{latest.batchName}</dd></div>}
-      {(!state || state === 'pending') && <div><dt>待确认原因</dt><dd>{latest?.reason ?? (latest ? '同一业务槽位存在多个候选或颜色不一致' : '尚未取得可确认的结案批次快照')}</dd></div>}
+      {(!state || state === 'pending') && <div><dt>待确认原因</dt><dd>{lifecycle?.pendingReason ?? latest?.reason ?? (latest ? '同一业务槽位存在多个候选或颜色不一致' : '尚未取得可确认的结案批次快照')}</dd></div>}
     </dl>
     {lifecycle?.events.length ? (
       <ol className="drawing-lifecycle-timeline" aria-label="批次生命周期" role="list">
