@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { DraftingCompass, ClipboardList, PackageCheck, Boxes, LibraryBig, QrCode, Files, BookOpen, ShieldCheck, Menu, ChevronsLeft, PenTool, ListTodo } from 'lucide-react';
+import type { ProductVersionTarget } from '../pages/products/ProductAppearancePanel';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { DrawingTasksPage } from '../pages/DrawingTasksPage';
+import type { PlanningDrawingTarget } from '../pages/PlanningPage';
+import { PackagingTemplatesPage } from '../pages/PackagingTemplatesPage';
+import type { PackagingNavigationTarget } from '../pages/packaging/PackagingTaskPanel';
 import type { PlannerApi } from '../data/client';
 import { DictionariesPage } from '../pages/DictionariesPage';
 import { DrawingLibraryPage } from '../pages/DrawingLibraryPage';
@@ -23,20 +29,24 @@ import { isMigrationMock } from '../pages/migration-mock';
 import { isRecoveryMock, RecoveryMockPage } from '../pages/recovery-mock';
 import { isPublicUiMock, PublicUiMock } from '../pages/PublicUiMock';
 
-type Page = 'drawings' | 'dictionaries' | 'products' | 'import' | 'planning' | 'bom' | 'files' | 'qr' | 'exports';
+type Page = 'drawings' | 'dictionaries' | 'products' | 'import' | 'planning' | 'bom' | 'files' | 'qr' | 'exports' | 'packaging' | 'drawing-tasks';
 const navigation = [
   { label: '日常工作', items: [
-    { key: 'planning', label: '图号规划 / 更新包材', icon: '规', enabled: true },
-    { key: 'bom', label: 'BOM 管理', icon: 'B', enabled: true },
-    { key: 'exports', label: '外发资料', icon: '外', enabled: true },
-    { key: 'qr', label: '二维码管理', icon: '二', enabled: true },
+    { key: 'planning', label: '图号规划 / 更新包材', icon: DraftingCompass, enabled: true },
+    { key: 'drawing-tasks', label: '制图任务', icon: ListTodo, enabled: true },
+    { key: 'bom', label: 'BOM 管理', icon: ClipboardList, enabled: true },
+    { key: 'exports', label: '外发资料', icon: PackageCheck, enabled: true },
   ] },
-  { label: '基础资料', items: [
-    { key: 'drawings', label: '图号库', icon: '图', enabled: true },
-    { key: 'products', label: '产品档案', icon: '品', enabled: true },
-    { key: 'files', label: 'PDF 文件中心', icon: 'P', enabled: true },
-    { key: 'dictionaries', label: '编码字典', icon: '码', enabled: true },
-    { key: 'import', label: '迁移检查', icon: '迁', enabled: true },
+  { label: '产品明细', items: [
+    { key: 'products', label: '产品档案', icon: Boxes, enabled: true },
+    { key: 'drawings', label: '图号库', icon: LibraryBig, enabled: true },
+    { key: 'qr', label: '二维码管理', icon: QrCode, enabled: true },
+  ] },
+  { label: '数据来源', items: [
+    { key: 'files', label: 'PDF 文件中心', icon: Files, enabled: true },
+    { key: 'packaging', label: '包材模板', icon: PenTool, enabled: true },
+    { key: 'dictionaries', label: '编码字典', icon: BookOpen, enabled: true },
+    { key: 'import', label: '迁移检查', icon: ShieldCheck, enabled: true },
   ] },
 ] as const;
 
@@ -47,57 +57,86 @@ export function AppShell({ api }: { api: PlannerApi }) {
   const recoveryPreview = isRecoveryMock();
   const previewPage = publicUiPreview ? 'recovery' : recoveryPreview ? 'recovery' : isMigrationMock() ? 'import' : isPlanningMock() ? 'planning' : isDictionariesMock() ? 'dictionaries' : isProductsMockEnabled() ? 'products' : isOutboundMockEnabled() ? 'exports' : isQrMockEnabled() ? 'qr' : filesPreview ? 'files' : bomPreview ? 'bom' : null;
   const [page, setPage] = useState<Page | 'recovery'>(publicUiPreview ? 'recovery' : previewPage ?? 'planning');
+  const workspace=useRef<HTMLElement>(null);
+  const scrollPositions=useRef(new Map<string,{top:number;left:number}>());
+  useLayoutEffect(()=>{
+    const element=workspace.current,position=scrollPositions.current.get(page);
+    if(element){element.scrollTop=position?.top??0;element.scrollLeft=position?.left??0;}
+  },[page]);
   const drawingLeaveGuard = useRef<(() => boolean) | null>(null);
   const registerDrawingLeaveGuard = useCallback((guard: (() => boolean) | null) => { drawingLeaveGuard.current = guard; }, []);
   const outboundLeaveGuard = useRef<(() => boolean) | null>(null);
   const registerOutboundLeaveGuard = useCallback((guard: (() => boolean) | null) => { outboundLeaveGuard.current = guard; }, []);
   const navigatePage = (next: Page) => {
-    if (page === 'drawings' && next !== page && drawingLeaveGuard.current && !drawingLeaveGuard.current()) return;
-    if (page === 'exports' && next !== page && outboundLeaveGuard.current && !outboundLeaveGuard.current()) return;
     setPage(next);
+    setVersionTarget(null);setDrawingBomTarget(null);
+    if (next === 'drawings') setDrawingTarget(undefined);
     if (next === 'qr') setProductQrTarget(null);
     if (next === 'files') setDrawingPdfTarget(null);
+    if (next === 'drawing-tasks') setTaskTarget(null);
     if (narrow) closeNavigation();
+  };
+  // A module visit is temporary navigation, not a request to discard its editor.
+  const [retainedPages, setRetainedPages] = useState<Set<string>>(() => new Set([page]));
+  useEffect(() => { setRetainedPages(previous => previous.has(page) ? previous : new Set([...previous, page])); }, [page]);
+  const [versionTarget, setVersionTarget] = useState<ProductVersionTarget | null>(null);
+  const [drawingBomTarget,setDrawingBomTarget]=useState<{productId:number;bomVersionId:number}|null>(null);
+  const [drawingTarget, setDrawingTarget] = useState<PlanningDrawingTarget & {revision?:number}>();
+  const [taskTarget,setTaskTarget]=useState<PackagingNavigationTarget|null>(null);
+  const [tasksVisited,setTasksVisited]=useState(false);
+  const [planningVisited,setPlanningVisited]=useState(page==='planning');
+  useEffect(()=>{if(page==='drawing-tasks')setTasksVisited(true);if(page==='planning')setPlanningVisited(true);},[page]);
+  const [packagingVisited,setPackagingVisited]=useState(false);
+  useEffect(()=>{if(page==='packaging')setPackagingVisited(true);},[page]);
+  const [filesVisited, setFilesVisited] = useState(false);
+  useEffect(() => { if (page === 'files') setFilesVisited(true); }, [page]);
+  const openVersion = (target:ProductVersionTarget) => {
+    setVersionTarget(target);setDrawingBomTarget(null);
+    if (target.section === 'drawings') setDrawingTarget({...target,revision:Date.now()});
+    if (target.section === 'pdf') setDrawingPdfTarget({...target});
+    if (target.section === 'qr') setProductQrTarget(null);
+    setPage(target.section === 'pdf' ? 'files' : target.section === 'outbound' ? 'exports' : target.section);
   };
   const [productQrTarget, setProductQrTarget] = useState<ProductQrTarget | null>(null);
   const [drawingPdfTarget, setDrawingPdfTarget] = useState<DrawingPdfNavigationTarget | null>(null);
   const [drawingsVisited, setDrawingsVisited] = useState(false);
   useEffect(() => { if (page === 'drawings') setDrawingsVisited(true); }, [page]);
+  const [qrVisited, setQrVisited] = useState(false);
+  useEffect(() => { if (page === 'qr') setQrVisited(true); }, [page]);
   const [productsVisited, setProductsVisited] = useState(false);
   useEffect(() => { if (page === 'products') setProductsVisited(true); }, [page]);
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.('(max-width: 1279px)').matches ?? false);
-  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.('(max-width: 1023px)').matches ?? false);
+  const [navigationOpen, setNavigationOpen] = useState(true);
   const navigationToggle = useRef<HTMLButtonElement>(null);
   const navigationPanel = useRef<HTMLElement>(null);
-  const modalWasOpen = useRef(false);
+  const navigationWasOpen = useRef(false);
   useEffect(() => {
-    const query = window.matchMedia?.('(max-width: 1279px)');
+    const query = window.matchMedia?.('(max-width: 1023px)');
     if (!query) return;
     const change = () => {
-      if (query.matches && document.activeElement?.closest('#workspace-navigation')) navigationToggle.current?.focus();
-      setNarrow(query.matches); setNavigationOpen(false);
+      setNarrow(query.matches);
     };
     query.addEventListener('change', change);
     return () => query.removeEventListener('change', change);
   }, []);
   useEffect(() => {
-    if (!narrow || !navigationOpen) {
-      // Restore after React removes inert; focusing an inert header during the event is ignored by browsers.
-      if (modalWasOpen.current) navigationToggle.current?.focus();
-      modalWasOpen.current = false;
+    if (!navigationOpen) {
+      // Restore after React removes inert; the toggle is hidden until the directory has closed.
+      if (navigationWasOpen.current) navigationToggle.current?.focus();
+      navigationWasOpen.current = false;
       return;
     }
-    modalWasOpen.current = true;
+    navigationWasOpen.current = true;
     const panel = navigationPanel.current;
     if (!panel) return;
     const focusable = () => [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')]
       .filter(element => !element.closest('[hidden], [inert], [aria-hidden="true"]') && getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden');
-    focusable()[0]?.focus();
+    if (narrow) focusable()[0]?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && (narrow || panel.contains(document.activeElement))) {
         event.preventDefault(); setNavigationOpen(false); navigationToggle.current?.focus();
-      } else if (event.key === 'Tab') {
+      } else if (narrow && event.key === 'Tab') {
         const controls = focusable(), first = controls[0], last = controls.at(-1);
         if (!first || !last) return;
         if (!panel.contains(document.activeElement) || event.shiftKey && document.activeElement === first) {
@@ -109,25 +148,21 @@ export function AppShell({ api }: { api: PlannerApi }) {
     return () => document.removeEventListener('keydown', keydown);
   }, [narrow, navigationOpen]);
   const closeNavigation = () => { setNavigationOpen(false); navigationToggle.current?.focus(); };
-  const navigationVisible = narrow ? navigationOpen : !navigationOpen;
-  const currentLabel = navigation.flatMap(group => [...group.items]).find(item => item.key === page)?.label ?? '开发预览';
-  return <div className={`app-shell engineering-workspace ${navigationOpen ? 'navigation-open' : ''}`}>
-    <header className="workspace-topbar" inert={narrow && navigationOpen} aria-hidden={narrow && navigationOpen ? true : undefined}>
-      <button ref={navigationToggle} type="button" className="navigation-toggle" aria-controls="workspace-navigation"
-        aria-expanded={navigationVisible} aria-label={navigationVisible ? '收起导航' : '展开导航'}
-        onClick={() => setNavigationOpen(value => !value)}><span aria-hidden="true">☰</span></button>
-      <strong className="workspace-brand">图号规划器</strong><span className="workspace-module">{currentLabel}</span>
-    </header>
+  return <div className={`app-shell engineering-workspace ${navigationOpen ? 'navigation-open' : 'navigation-closed'} ${narrow ? 'navigation-overlay' : 'navigation-wide'}`}>
+
     {narrow && navigationOpen && <button type="button" tabIndex={-1} className="navigation-backdrop" aria-label="关闭导航遮罩" onClick={closeNavigation} />}
-    <aside ref={navigationPanel} id="workspace-navigation" className="sidebar" inert={!navigationVisible}
-      role={narrow ? 'dialog' : undefined} aria-label={narrow ? '工作导航' : undefined} aria-modal={narrow && navigationOpen ? true : undefined}>
-      {narrow && <button className="secondary-button navigation-close" type="button" onClick={closeNavigation}>关闭导航</button>}
-      <div className="brand-mark"><span className="brand-icon" aria-hidden="true">D</span><div><strong>工作导航</strong><small>DRAWING CONTROL</small></div></div>
+    <aside ref={navigationPanel} id="workspace-navigation" className="sidebar" hidden={!navigationOpen} inert={!navigationOpen}
+      role={narrow ? 'dialog' : undefined} aria-label="工作导航" aria-modal={narrow && navigationOpen ? true : undefined}>
+      <div className="navigation-heading"><strong>图号规划器</strong><button className="navigation-close" type="button" aria-label="关闭导航" title="收起工作导航" onClick={closeNavigation}><ChevronsLeft size={18} strokeWidth={1.8} aria-hidden="true"/></button></div>
     <nav aria-label="主导航">{navigation.map((group) => <section className="nav-group" key={group.label} aria-label={group.label}>
-      <p className="nav-group-label">{group.label}</p>{group.items.map((item) => <button className={`nav-item ${page === item.key ? 'active' : ''}`} disabled={!item.enabled || (previewPage !== null && item.key !== previewPage)} onClick={() => item.enabled && (!previewPage || item.key === previewPage) && navigatePage(item.key as Page)} key={item.key} type="button">
-        <span className="nav-label"><i aria-hidden="true">{item.icon}</i>{item.label}</span></button>)}</section>)}</nav>
+      <p className="nav-group-label">{group.label}</p>{group.items.filter(item=>item.key!=='qr'||previewPage==='qr').map((item) => <button className={`nav-item ${page === item.key ? 'active' : ''}`} disabled={!item.enabled || (previewPage !== null && item.key !== previewPage)} onClick={() => item.enabled && (!previewPage || item.key === previewPage) && navigatePage(item.key as Page)} key={item.key} type="button">
+        <span className="nav-label"><item.icon size={18} strokeWidth={1.8} aria-hidden="true"/>{item.label}</span></button>)}</section>)}</nav>
     <div className="sidebar-footer">{recoveryPreview ? <RecoveryMockPage docked/> : previewPage ? <small>开发 Mock · 未连接业务服务</small> : <SafeRecovery api={api} />}</div></aside>
-    <main className="workspace" inert={narrow && navigationOpen}>{publicUiPreview && <PublicUiMock/>}{(page === 'drawings' || drawingsVisited) && <div hidden={page !== 'drawings'} className="drawings-page-host"><DrawingLibraryPage api={api} registerLeaveGuard={registerDrawingLeaveGuard} active={page === 'drawings'} onNavigatePdf={target => { if (drawingLeaveGuard.current && !drawingLeaveGuard.current()) return; setDrawingPdfTarget(target); setPage('files'); }} /></div>}{page === 'dictionaries' && <DictionariesPage api={api} />}
-      {(page === 'products' || productsVisited) && <div hidden={page !== 'products'} className="products-page-host"><ProductsPage api={api} active={page === 'products'} onOpenQr={(target) => { setProductQrTarget(target); setPage('qr'); }} /></div>}{page === 'import' && <ImportPage api={api} />}{page === 'planning' && <PlanningPage api={api} />}
-      {page === 'bom' && <BomPage api={api} />}{page === 'exports' && <OutboundPage api={api} registerLeaveGuard={registerOutboundLeaveGuard} />}{page === 'files' && <FilesPage key={drawingPdfTarget ? `${drawingPdfTarget.productId}:${drawingPdfTarget.materialBatchId}:${drawingPdfTarget.fullCode}` : 'all'} api={api} initialTarget={drawingPdfTarget} />}{page === 'qr' && <QrCodesPage key={productQrTarget ? `${productQrTarget.productId}:${productQrTarget.purposeKey}` : 'all'} api={api} productTarget={productQrTarget} onReturnProducts={() => { setPage('products'); setProductQrTarget(null); }} />}</main></div>;
+    <main ref={workspace} className="workspace" inert={narrow && navigationOpen} onScroll={event=>{const element=event.currentTarget;scrollPositions.current.set(page,{top:element.scrollTop,left:element.scrollLeft});}}>    <button ref={navigationToggle} type="button" className="navigation-toggle" aria-controls="workspace-navigation"
+      hidden={navigationOpen} aria-expanded={navigationOpen} aria-label="展开导航" title="展开工作导航"
+      onClick={() => setNavigationOpen(true)}><Menu size={18} strokeWidth={1.8} aria-hidden="true"/></button>{publicUiPreview && <PublicUiMock/>}{(page === 'drawings' || drawingsVisited) && <div hidden={page !== 'drawings'} className="drawings-page-host"><DrawingLibraryPage onNavigatePlanning={() => navigatePage('planning')} onNavigateBom={target=>{if(drawingLeaveGuard.current&&!drawingLeaveGuard.current())return;setVersionTarget(null);setDrawingBomTarget(target);setPage('bom');}} api={api} navigationTarget={drawingTarget} registerLeaveGuard={registerDrawingLeaveGuard} active={page === 'drawings'} onNavigatePdf={target => { if (drawingLeaveGuard.current && !drawingLeaveGuard.current()) return; setDrawingPdfTarget(target); setPage('files'); }} /></div>}{(page === 'dictionaries' || retainedPages.has('dictionaries')) && <div hidden={page !== 'dictionaries'} className="dictionaries-page-host"><DictionariesPage api={api} /></div>}
+      {(page === 'products' || productsVisited) && <div hidden={page !== 'products'} className="products-page-host"><ProductsPage integrateQr api={api} onOpenVersion={openVersion} active={page === 'products'} onOpenQr={(target) => { setProductQrTarget(target); setPage('qr'); }} /></div>}{(page === 'import' || retainedPages.has('import')) && <div hidden={page !== 'import'} className="import-page-host"><ImportPage api={api} /></div>}{(page === 'planning'||planningVisited) && <div hidden={page!=='planning'} className="planning-page-host"><PlanningPage api={api} active={page==='planning'} onGenerateFiles={target=>{setTaskTarget(target);setPage('drawing-tasks');}} onOpenDrawingLibrary={target => {setDrawingTarget({...target,revision:Date.now()});setPage('drawings');}} /></div>}
+      {(page === 'packaging'||packagingVisited)&&<div hidden={page!=='packaging'} className="packaging-page-host"><PackagingTemplatesPage api={api} active={page==='packaging'}/></div>}
+      {(page === 'drawing-tasks'||tasksVisited)&&<div hidden={page!=='drawing-tasks'} className="drawing-tasks-page-host"><DrawingTasksPage api={api} active={page==='drawing-tasks'} target={taskTarget}/></div>}
+      {(page === 'bom' || retainedPages.has('bom')) && <div hidden={page !== 'bom'} className="bom-page-host"><BomPage api={api} target={drawingBomTarget??(versionTarget?.section === 'bom' ? versionTarget : undefined)} /></div>}{(page === 'exports' || retainedPages.has('exports')) && <div hidden={page !== 'exports'} className="outbound-page-host"><OutboundPage api={api} target={versionTarget?.section === 'outbound' ? versionTarget : undefined} registerLeaveGuard={registerOutboundLeaveGuard} /></div>}{(page === 'files' || filesVisited) && <div hidden={page !== 'files'} className="files-page-host"><FilesPage active={page === 'files'} api={api} initialTarget={drawingPdfTarget} /></div>}{(page === 'qr' || qrVisited) && <div hidden={page !== 'qr'} className="qr-page-host"><QrCodesPage active={page === 'qr'} api={api} versionTarget={versionTarget?.section === 'qr' ? versionTarget : null} productTarget={productQrTarget} onReturnProducts={() => { setPage('products'); setProductQrTarget(null); }} /></div>}</main></div>;
 }

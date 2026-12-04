@@ -6,6 +6,12 @@
 
 面向包材设计和资料管理的 Windows 桌面工具。用同一份本地产品档案规划图号、核对设计文件、维护 BOM，并整理可追溯的外发资料。
 
+## 图号库生命周期第二轮候选版
+
+[下载 Windows x64 安装程序（2b61918）](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-2b61918/DrawingNumberPlanner-1.7.0-2b61918-Windows-x64-Setup.exe)
+
+此安装程序用于生命周期专项验收，使用 Schema 28。Windows 实机验收仍待完成。升级前请手动备份数据库，回退旧版时使用升级前的副本。
+
 ## 下载 V1.7
 
 **[下载 Windows x64 安装程序][exe]**

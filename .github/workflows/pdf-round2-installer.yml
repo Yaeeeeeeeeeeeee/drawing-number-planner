@@ -1,0 +1,28 @@
+name: Publish PDF round two verification installer
+on:
+  push:
+    branches: [codex/unslop-ui-v162]
+    paths: [.github/workflows/pdf-round2-installer.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Comprehensive-Windows-Chinese-Setup-b39d38d8c1a2672a3cf91e638dd952a35fcd0fa9
+          run-id: 46388858110
+          github-token: ${{ github.token }}
+          path: installer
+      - name: Publish verified standalone installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          file=DrawingNumberPlanner-1.6.2-b39d38d-Setup.exe
+          cp installer/*.exe "$file"
+          echo "17F824A09A8C993CA1647842888C849DBC7FF0A7580500E15654344352D15C25  $file" | sha256sum -c -
+          gh release create pdf-round2-b39d38d "$file" --target b39d38d8c1a2672a3cf91e638dd952a35fcd0fa9 --prerelease --latest=false --title "图号规划器 V1.6.2 · PDF 文件中心复验" --notes "Windows 安装文件。构建 b39d38d，已开发待验收。"

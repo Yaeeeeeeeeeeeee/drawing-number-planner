@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LocalTaskView, PlannerApi } from '../data/client';
 import { resetApiSession } from '../data/client';
 
-type SurfaceStatus = { service: 'stopped' | 'starting' | 'running' | 'failed'; activeTask: LocalTaskView | null };
-type RecoveryAction = 'terminateTask' | 'reloadRenderer' | 'restartService' | 'relaunchApp';
+type SurfaceStatus = { service: 'stopped' | 'starting' | 'stopping' | 'running' | 'failed'; activeTask: LocalTaskView | null };
+type RecoveryAction = 'terminateTask' | 'reloadRenderer' | 'restartService' | 'relaunchApp' | 'reselectDatabase';
 
 const active = (tasks: LocalTaskView[]) => tasks.find((task) => ['queued', 'running', 'finalizing'].includes(task.status)) ?? null;
 const taskProgressSnapshot = (task: LocalTaskView) => [task.id, task.status, task.progress.processed,
@@ -79,6 +79,7 @@ export function SafeRecovery({ api }: { api: PlannerApi }) {
         : result.cancelled === false ? '当前没有可终止的任务，未执行终止操作' : '终止操作已返回，任务终止结果无法确认';
       if (action === 'reloadRenderer') feedback = '已执行界面重新加载，重新加载结果尚未验证';
       if (action === 'relaunchApp') feedback = '已执行应用重启，重启后的状态尚未验证';
+      if (action === 'reselectDatabase') feedback = result.cancelled ? '已取消选择，继续使用原数据库' : '已切换数据库，本地服务启动检查通过';
       if (action === 'restartService') {
         try {
           const health = await api.checkServiceHealth();
@@ -102,9 +103,10 @@ export function SafeRecovery({ api }: { api: PlannerApi }) {
   const serviceUnavailable = status.service === 'failed' || status.service === 'stopped';
   const statusText = serviceUnavailable
     ? '本地服务异常'
+    : status.service === 'stopping' ? '正在等待旧服务退出…'
     : status.service === 'starting' ? '正在启动本地服务…'
       : status.activeTask ? `正在${status.activeTask.progress?.message || '处理任务'}…` : '系统正常';
-  const statusBusy = status.service === 'starting' || Boolean(status.activeTask);
+  const statusBusy = status.service === 'starting' || status.service === 'stopping' || Boolean(status.activeTask);
 
   return <div className="safe-recovery integrated-recovery">
     <div className={`system-status ${serviceUnavailable ? 'failed' : statusBusy ? 'busy' : ''}`}>
@@ -114,10 +116,18 @@ export function SafeRecovery({ api }: { api: PlannerApi }) {
     {open && <section className="safe-recovery-panel" aria-label="安全恢复面板">
       <div className="integrated-recovery-heading"><strong>安全恢复</strong><button type="button" disabled={Boolean(busy)} onClick={() => setOpen(false)}>关闭</button></div>
       {!desktop && <p className="desktop-only-note">安全恢复仅在 Windows 桌面版可用</p>}
-      <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('terminateTask')}>终止当前任务</button>
-      <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('reloadRenderer')}>重新加载界面</button>
-      <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('restartService')}>重启本地服务</button>
-      <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('relaunchApp')}>完整恢复应用</button>
+      <section className="recovery-action-group" aria-label="界面与服务维护">
+        <h3>界面与服务维护</h3>
+        <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('terminateTask')}>终止当前任务</button>
+        <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('reloadRenderer')}>重新加载界面</button>
+        <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('restartService')}>重启本地服务</button>
+        {busy === 'restartService' && status.service === 'stopping' && <p role="status">旧服务仍在停止，退出后将重新启动。</p>}
+      </section>
+      <section className="recovery-action-group" aria-label="数据与数据库恢复">
+        <h3>数据与数据库恢复</h3>
+        <button type="button" disabled={!desktop || Boolean(busy)} onClick={() => void run('relaunchApp')}>完整恢复应用</button>
+        <button type="button" disabled={!desktop?.reselectDatabase || Boolean(busy)} onClick={() => void run('reselectDatabase')}>重新选择数据库</button>
+      </section>
       {message && <p className="recovery-message">{message}</p>}
       {slowTask && !busy && <div className="slow-recovery-warning" role="alert">
         <strong>当前操作响应较慢</strong><p>后台任务长时间没有进展。不会自动终止任务，请选择下一步。</p>

@@ -23,15 +23,18 @@ describe('ProductsPage', () => {
     expect(screen.queryByText(/二维码 \d+ 项/)).not.toBeInTheDocument();
     const headers = screen.getAllByRole('columnheader').map(header => header.textContent);
     expect(headers).not.toContain('关联资料');
-    expect(headers.slice(4, 7)).toEqual(['说明书', '售后卡', '菜谱']);
-    const normalCells = within(screen.getByText('SKU-N · N100').closest('tr')!).getAllByRole('cell');
-    expect(within(normalCells[4]).getByRole('button', { name: '说明书 · 已启用' })).toBeVisible();
-    expect(within(normalCells[4]).getByRole('button', {name:'说明书 · 已启用'})).toHaveClass('product-purpose-active');
-    expect(within(normalCells[5]).getByRole('button', {name:'售后卡 · 已停用'})).toHaveClass('product-purpose-inactive');
-    expect(within(normalCells[6]).getByRole('button', {name:'菜谱 · 未配置'})).toHaveClass('product-purpose-unconfigured');
-    expect(within(normalCells[5]).getByRole('button', { name: '售后卡 · 已停用' })).toBeVisible();
-    expect(normalCells[6]).toHaveTextContent('未配置');
-    expect(headers).toEqual(['SKU / 型号','品牌 / 类别','产品规格','状态','说明书','售后卡','菜谱','操作']);
+    expect(headers.slice(5, 8)).toEqual(['说明书', '售后卡', '菜谱']);
+    const normalCells = within(screen.getByRole('button', {name:'编辑 N100'}).closest('tr')!).getAllByRole('cell');
+    expect(normalCells[1]).toHaveTextContent(/^N100$/);
+    expect(within(normalCells[5]).getByRole('button', { name: '说明书 · 已启用' })).toBeVisible();
+    expect(within(normalCells[5]).getByRole('button', {name:'说明书 · 已启用'})).toHaveClass('product-purpose-active');
+    expect(within(normalCells[6]).getByRole('button', {name:'售后卡 · 已停用'})).toHaveClass('product-purpose-inactive');
+    expect(within(normalCells[7]).queryByRole('button')).toBeNull();
+    expect(within(normalCells[6]).getByRole('button', { name: '售后卡 · 已停用' })).toBeVisible();
+    expect(normalCells[7]).toHaveTextContent('—');
+    expect(screen.getByRole('heading',{name:'产品档案'}).closest('.page-sticky-controls')).toContainElement(screen.getByRole('button',{name:'筛选'}));
+    expect(headers).toEqual(['SKU','型号','品牌','产品类别','状态','说明书','售后卡','菜谱','操作']);
+    expect(screen.getAllByRole('columnheader').map(h=>h.style.textAlign)).toEqual(Array(9).fill('center'));
     expect(screen.queryByRole('button',{name:/详情 /})).toBeNull();
     expect(screen.queryByRole('button',{name:/停用 /})).toBeNull();
 
@@ -41,8 +44,7 @@ describe('ProductsPage', () => {
     expect(screen.queryByText('Quick Start')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '菜谱 · 已停用' }));
     expect(onOpenQr).toHaveBeenCalledWith(expect.objectContaining({productId:2,sku:'SKU-A',model:'A100',purposeKey:'recipe'}));
-    fireEvent.click(within(normalCells[6]).getByRole('button',{name:'菜谱 · 未配置'}));
-    expect(onOpenQr).toHaveBeenLastCalledWith(expect.objectContaining({productId:1,purposeKey:'recipe'}));
+    expect(within(normalCells[7]).queryByRole('button',{name:'菜谱 · 未配置'})).toBeNull();
   });
 
   it('creates a product archive record with active dictionary selections', async () => {
@@ -69,14 +71,14 @@ describe('ProductsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新建产品' }));
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SKDZC220JP' } });
-    fireEvent.change(screen.getByLabelText('型号'), { target: { value: 'ZC220' } });
-    fireEvent.change(screen.getByLabelText('产品类别'), { target: { value: '冰柜' } });
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('型号'), { target: { value: 'ZC220' } });
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('产品类别'), { target: { value: '冰柜' } });
     fireEvent.change(screen.getByRole('combobox', { name: /^品牌$/ }), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText('品类尺寸'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('默认外观'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
 
-    expect(await screen.findByText(/ · ZC220$/)).toBeVisible();
+    expect(await screen.findByRole('button',{name:'编辑 ZC220'})).toBeVisible();
     expect(api.createProduct).toHaveBeenCalledWith(expect.objectContaining({ sku: 'SKDZC220JP', model: 'ZC220', brandId: 1 }));
     await screen.findByRole('button', { name: '说明书 · 已停用' });
     expect(screen.getByRole('button', { name: '说明书 · 已停用' })).toBeVisible();
@@ -102,7 +104,7 @@ describe('ProductsPage', () => {
       deactivateProduct: vi.fn().mockResolvedValue({ ...target, status: 'inactive' }),
     };
     render(<ProductsPage api={api as never} />);
-    await screen.findByText(/ · ZC220$/);
+    await screen.findByRole('button',{name:'编辑 ZC220'});
 
     fireEvent.change(screen.getByLabelText('搜索产品'), { target: { value: 'ZC22' } });
     fireEvent.change(screen.getByLabelText('筛选品牌'), { target: { value: '1' } });
@@ -111,7 +113,7 @@ describe('ProductsPage', () => {
     await waitFor(() => expect(screen.queryByText('ZC200', { exact: true })).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: '编辑 ZC220' }));
-    fireEvent.change(screen.getByLabelText('型号'), { target: { value: 'ZC220A' } });
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('型号'), { target: { value: 'ZC220A' } });
     fireEvent.change(screen.getByLabelText('参考来源型号'), { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
     expect(api.updateProduct).toHaveBeenCalledWith(2, expect.objectContaining({ model: 'ZC220A', referenceProductId: 1 }));
@@ -131,12 +133,13 @@ describe('ProductsPage', () => {
       createProduct: vi.fn(), updateProduct: vi.fn(), deactivateProduct: vi.fn(),
       activateProduct: vi.fn().mockResolvedValue({ ...inactive, status: 'active' }),
       previewProductCleanup: vi.fn().mockResolvedValue({ productId: 2, model: 'ZC220', sku: 'SKU-INACTIVE', blockers: [],
-        owned: { drawings: 2, historicalDrawings: 3, bomRecords: 1, qrCodes: 2, batches: 4 }, preservedSnapshots: 1 }),
+        owned: { drawings: 2, historicalDrawings: 3, bomRecords: 1, qrCodes: 2, batches: 4 }, preservedSnapshots: 1,
+        choices:{fingerprint:'f'.repeat(64),occupiedDrawings:[],purgeCounts:{bomRecords:1,qrCodes:2,batches:4,outboundPackages:1,emailDrafts:0},purgeBlockers:[]} }),
       cleanupProduct: vi.fn().mockResolvedValue({}),
     };
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<ProductsPage api={api as never} />);
-    await screen.findByText(/ · ZC220$/);
+    await screen.findByRole('button',{name:'编辑 ZC220'});
 
     fireEvent.click(screen.getByRole('button', { name: '编辑 ZC220' }));
     fireEvent.click(screen.getByRole('button', { name: '启用 ZC220' }));
@@ -144,12 +147,15 @@ describe('ProductsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '删除档案 ZC220' }));
 
-    const submit = await screen.findByRole('button', { name: '确认删除档案' });
+    const submit = await screen.findByRole('button', { name: '核对处理结果' });
     expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('继续保留占号'));
+    fireEvent.click(screen.getByLabelText('保留业务历史'));
     fireEvent.change(screen.getByLabelText('输入型号确认'), { target: { value: 'ZC220' } });
     fireEvent.click(submit);
-    await waitFor(() => expect(api.cleanupProduct).toHaveBeenCalledWith(2, 'ZC220'));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button',{name:'确认执行'}));
+    await waitFor(() => expect(api.cleanupProduct).toHaveBeenCalledWith(2, 'ZC220',expect.objectContaining({occupancy:'retain_occupied',history:'retain'})));
+    expect(confirm).not.toHaveBeenCalled();
     expect(screen.queryByText(/ · ZC220$/)).not.toBeInTheDocument();
     confirm.mockRestore();
   });
@@ -169,12 +175,12 @@ describe('ProductsPage', () => {
     };
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<ProductsPage api={api as never} />);
-    await screen.findByText(/ · ZC220$/);
+    await screen.findByRole('button',{name:'编辑 ZC220'});
     fireEvent.click(screen.getByRole('button', { name: '编辑 ZC220' }));
     fireEvent.click(screen.getByRole('button', { name: '删除档案 ZC220' }));
 
     expect(await screen.findByText('其他产品 T40 的 BOM #7 仍引用本产品资料')).toBeVisible();
-    expect(screen.getByRole('button', { name: '确认删除档案' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '核对处理结果' })).toBeDisabled();
     expect(api.cleanupProduct).not.toHaveBeenCalled();
     confirm.mockRestore();
   });
@@ -217,7 +223,7 @@ describe('ProductsPage', () => {
       brandId: 1, productSizeId: 2, defaultAppearanceId: 3,
     }));
     expect(await screen.findByText('已建立 ZU70SD，并关联 4 个历史图号。')).toBeVisible();
-    expect(screen.getByText(/ · ZU70SD$/)).toBeVisible();
+    expect(screen.getByRole('button', {name:'编辑 ZU70SD'})).toBeVisible();
     await screen.findByRole('button', { name: '说明书 · 已停用' });
     expect(screen.getByRole('button', { name: '说明书 · 已停用' })).toBeVisible();
     expect(api.listQrCodes).toHaveBeenLastCalledWith({ productId: created.id });
@@ -248,9 +254,50 @@ it('restores filters and scroll after returning and reloads independent business
  await screen.findByRole('button',{name:'说明书 · 已启用'});
  fireEvent.change(screen.getByLabelText('搜索产品'),{target:{value:'F60'}});fireEvent.change(screen.getByLabelText('筛选品牌'),{target:{value:'1'}});fireEvent.change(screen.getByLabelText('筛选产品类别'),{target:{value:'空气炸锅'}});fireEvent.change(screen.getByLabelText('产品状态'),{target:{value:'active'}});
  fireEvent.click(screen.getByRole('button',{name:'筛选'}));await waitFor(()=>expect(api.listProducts).toHaveBeenLastCalledWith({search:'F60',brandId:1,productCategory:'空气炸锅',status:'active'}));
- await screen.findByText('F-SKU · F60');const table=document.querySelector('.table-wrap')!;table.scrollTop=180;table.scrollLeft=60;
+ await screen.findByRole('button',{name:'编辑 F60'});const table=document.querySelector('.table-wrap')!;table.scrollTop=180;table.scrollLeft=60;
  fireEvent.click(screen.getByRole('button',{name:'说明书 · 已启用'}));rerender(<ProductsPage api={api as never} onOpenQr={onOpenQr} active={false}/>);
  api.listQrCodes.mockResolvedValue({items:[{...code,status:'inactive'}]});rerender(<ProductsPage api={api as never} onOpenQr={onOpenQr} active/>);
  expect(await screen.findByRole('button',{name:'说明书 · 已停用'})).toBeVisible();expect(screen.getByLabelText('搜索产品')).toHaveValue('F60');expect(screen.getByLabelText('筛选品牌')).toHaveValue('1');expect(screen.getByLabelText('筛选产品类别')).toHaveValue('空气炸锅');expect(screen.getByLabelText('产品状态')).toHaveValue('active');
  await waitFor(()=>expect(document.querySelector('.table-wrap')!.scrollTop).toBe(180));expect(document.querySelector('.table-wrap')!.scrollLeft).toBe(60);
+});
+
+it('keeps the table mounted while a new product query is pending',async()=>{
+ const product={id:2,sku:'S',model:'M',brandId:1,brandName:'品牌',productCategory:'冰柜',productSizeId:1,productSizeName:'尺寸',status:'active',defaultAppearanceId:null,defaultAppearanceName:null,referenceProductId:null,referenceProductModel:null};
+ const api={listProducts:vi.fn().mockResolvedValue([product]),listDictionaries:vi.fn().mockResolvedValue([]),listQrCodes:vi.fn().mockResolvedValue({items:[]})};
+ const {container}=render(<ProductsPage api={api as never}/>);await screen.findByRole('button',{name:'编辑 M'});const table=container.querySelector('table');
+ let finish!:(value:typeof product[])=>void;api.listProducts.mockImplementationOnce(()=>new Promise(resolve=>finish=resolve));
+ fireEvent.change(screen.getByLabelText('搜索产品'),{target:{value:'M'}});fireEvent.click(screen.getByRole('button',{name:'筛选'}));
+ expect(container.querySelector('table')).toBe(table);expect(screen.getByRole('button',{name:'编辑 M'})).toBeVisible();
+ finish([product]);await waitFor(()=>expect(screen.queryByText('正在加载，请稍候…')).not.toBeInTheDocument());expect(container.querySelector('table')).toBe(table);
+});
+
+
+it('preserves the archive and returns focus to the opener for both drawer entries', async () => {
+  const product = { id: 9, model: 'ZC220-LONG-MODEL-JP', sku: 'SKU-JP', brandName: 'SAMKYO', productCategory: '冰柜', status: 'active' };
+  const api = { listProducts: vi.fn().mockResolvedValue([product]), listDictionaries: vi.fn().mockResolvedValue([]) };
+  const { container } = render(<ProductsPage api={api as never} />);
+  const edit = await screen.findByRole('button', { name: `编辑 ${product.model}` });
+  const create = screen.getByRole('button', { name: '新建产品' });
+  const row = edit.closest('tr')!;
+  const archive = container.querySelector('.table-wrap')!;
+  const model = within(row).getByTitle(product.model);
+  expect(model.textContent).toBe(product.model);
+  expect(model.lastElementChild).toHaveTextContent('-JP');
+  expect(within(row).getByRole('cell', { name: 'SAMKYO' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('搜索产品'), { target: { value: 'LONG' } });
+  fireEvent.click(row);
+  archive.scrollTop = 64;
+  archive.scrollLeft = 32;
+  for (const [opener, name] of [[edit, `编辑产品 · ${product.model}`], [create, '新建产品']] as const) {
+    fireEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(container.querySelector('.table-wrap')).toBe(archive);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
+    expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('搜索产品')).toHaveValue('LONG');
+    expect([archive.scrollTop, archive.scrollLeft]).toEqual([64, 32]);
+  }
 });

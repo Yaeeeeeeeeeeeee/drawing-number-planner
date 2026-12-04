@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { BomVersionDetail as BomVersion } from '../../src/core/bom/bom-types';
-import Fastify from 'fastify'; import { afterEach, beforeEach, describe, expect, it } from 'vitest'; import { existsSync, mkdtempSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import Fastify from 'fastify'; import { afterEach, beforeEach, describe, expect, it } from 'vitest'; import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { BomService } from '../../src/core/bom/bom-service'; import { DictionaryService } from '../../src/core/dictionaries/dictionary-service'; import { PlanningService } from '../../src/core/planning/planning-service'; import { ProductService } from '../../src/core/products/product-service'; import { openDatabase, type PlannerDatabase } from '../../src/db/database'; import { migrateDatabase } from '../../src/db/migrations'; import { registerBomRoutes } from '../../src/server/routes/boms'; import { registerImportRoutes } from '../../src/server/routes/import';
 let db: PlannerDatabase; let app: ReturnType<typeof Fastify>; let refs: { product: { id:number }; logo:{id:number}; drawing:{id:number; fullCode:string} };
 function multipartAsset(productId: number, filename: string, content: Buffer, boundary = 'BOM-BOUNDARY') {
@@ -12,6 +12,38 @@ function multipartAsset(productId: number, filename: string, content: Buffer, bo
 }
 beforeEach(() => { db=openDatabase(':memory:'); migrateDatabase(db,{databaseExists:false,createBackup:()=>undefined}); const d=new DictionaryService(db), p=new ProductService(db), brand=d.create({type:'brand',code:'02',name:'B'}), size=d.create({type:'product_size',code:'0404',name:'S'}), appearance=d.create({type:'appearance',code:'01',name:'A'}), white=d.create({type:'color',code:'0',name:'W'}), main=d.create({type:'main_category',code:'04',name:'M'}), logo=d.create({type:'project_item',code:'01',name:'L',parentId:main.id}), product=p.create({sku:'SKU',brandId:brand.id,productSizeId:size.id,defaultAppearanceId:appearance.id,model:'X',productCategory:'冰柜'}), plan=new PlanningService(db), input={productId:product.id,rows:[{clientId:'x',colorId:white.id,mainCategoryId:main.id,projectItemId:logo.id}]}, preview=plan.preview(input), drawing=plan.reserve({...input,rows:[{...input.rows[0],expectedFullCode:preview.rows[0].fullCode}]})[0]; refs={product,logo,drawing}; app=Fastify(); registerBomRoutes(app,new BomService(db)); }); afterEach(async()=>{await app.close();db.close();});
 describe('product-level BOM API',()=>{
+ it('copies into a draft appearance and routes current/history queries using the selected version',async()=>{
+   const payload={productId:refs.product.id,businessChangeDate:'2026-10-20',expectedCurrentVersionId:null,items:[{projectItemId:refs.logo.id,drawingId:refs.drawing.id,usesWhiteMaterial:true}]};
+   const first=(await app.inject({method:'POST',url:'/api/boms/versions',payload})).json().version;
+   const appearanceId=Number(db.prepare("insert into product_appearance_versions(product_id,version_number,label,status,created_at) values(?,2,'API草稿','draft','2026-10-20')").run(refs.product.id).lastInsertRowid);
+   const copied=await app.inject({method:'POST',url:`/api/boms/versions/${first.id}/copy-to-appearance`,payload:{appearanceVersionId:appearanceId,businessChangeDate:'2026-10-20'}});
+   expect(copied.statusCode).toBe(201);expect(copied.json().diff[0].type).toBe('unchanged');
+   expect((await app.inject({method:'GET',url:`/api/boms/current?productId=${refs.product.id}&appearanceVersionId=${appearanceId}`})).json().version.id).toBe(copied.json().version.id);
+   expect((await app.inject({method:'GET',url:`/api/boms/current?productId=${refs.product.id}`})).json().version.id).toBe(first.id);
+   expect((await app.inject({method:'GET',url:`/api/boms/versions?productId=${refs.product.id}&appearanceVersionId=${appearanceId}`})).json().items).toHaveLength(1);
+   expect((await app.inject({method:'GET',url:`/api/boms/current?productId=${refs.product.id}&appearanceVersionId=999999`})).statusCode).toBe(422);
+ });
+ it('keeps alias-owned legacy history readable and auditable through the original ID contract', async () => {
+   const payload={productId:refs.product.id,businessChangeDate:'2026-10-20',expectedCurrentVersionId:null,
+     items:[{projectItemId:refs.logo.id,drawingId:refs.drawing.id,usesWhiteMaterial:true,changeDetails:'旧版内容'}]};
+   const original=(await app.inject({method:'POST',url:'/api/boms/versions',payload})).json().version;
+   // Legacy snapshots can remain unbound after migration and identity merge.
+   db.prepare('delete from appearance_bom_current where bom_version_id=?').run(original.id);
+   db.prepare('update bom_versions set appearance_version_id=null where id=?').run(original.id);
+   const productRow=db.prepare('select * from products where id=?').get(refs.product.id) as Record<string,unknown>;
+   const primaryId=new ProductService(db).create({brandId:Number(productRow.brand_id),productSizeId:Number(productRow.product_size_id),defaultAppearanceId:Number(productRow.default_appearance_id),model:'PRIMARY',sku:'PRIMARY',productCategory:'冰柜'}).id;
+   db.prepare('update product_identity_members set canonical_product_id=? where raw_product_id=?').run(primaryId,refs.product.id);
+   const before=(await app.inject({method:'GET',url:`/api/boms/versions/${original.id}`})).json();
+   expect(before).toMatchObject({id:original.id,productId:refs.product.id,appearanceVersionId:null});
+   const updated=await app.inject({method:'PUT',url:`/api/boms/versions/${original.id}`,payload:{input:{...payload,items:[{...payload.items[0],changeDetails:'审计纠错'}]},expectedRevision:0}});
+   expect(updated.statusCode).toBe(200);
+   const after=updated.json().version;
+   expect(after).toMatchObject({id:before.id,productId:before.productId,appearanceVersionId:null,createdAt:before.createdAt,businessChangeDate:before.businessChangeDate,previousVersionId:before.previousVersionId,editRevision:1});
+   const audit=db.prepare('select before_snapshot_json,after_snapshot_json from bom_revision_snapshots where bom_version_id=?').get(before.id) as {before_snapshot_json:string;after_snapshot_json:string};
+   expect(JSON.parse(audit.before_snapshot_json)).toEqual(before);
+   expect(JSON.parse(audit.after_snapshot_json)).toEqual(after);
+   expect(db.prepare('select count(*) as count from bom_versions').get()).toEqual({count:1});
+ });
  it('requires explicit confirmation for attachment migration and reports an unconfigured root', async () => {
    expect((await app.inject({ method: 'POST', url: '/api/boms/assets/1/archive', payload: { confirmed: false } })).statusCode).toBe(400);
    const response = await app.inject({ method: 'POST', url: '/api/boms/assets/1/archive', payload: { confirmed: true } });
@@ -123,7 +155,61 @@ it('updates one of three existing versions without POST, preserves original date
  expect(edit.statusCode).toBe(200);expect(edit.json().version).toMatchObject({id:middle.id,businessChangeDate:middle.businessChangeDate,createdAt:middle.createdAt,previousVersionId:versions[0].id});expect(edit.json().version.items[0].material).toBe('修改');
  expect((await app.inject({method:'GET',url:`/api/boms/versions?productId=${refs.product.id}`})).json().items).toHaveLength(3);
  expect((await app.inject({method:'GET',url:`/api/boms/versions/${versions[0].id}`})).json()).toEqual(versions[0]);expect((await app.inject({method:'GET',url:`/api/boms/versions/${versions[2].id}`})).json()).toEqual(versions[2]);
- const wrongDate=await app.inject({method:'PUT',url:`/api/boms/versions/${middle.id}`,payload:{input:{...base,expectedCurrentVersionId:versions[2].id,businessChangeDate:'2030-01-01'},expectedRevision:edit.json().version.editRevision}});expect(wrongDate.statusCode).toBe(422);
+ const changedDate=await app.inject({method:'PUT',url:`/api/boms/versions/${middle.id}`,payload:{input:{...base,expectedCurrentVersionId:versions[2].id,businessChangeDate:'2030-01-01'},expectedRevision:edit.json().version.editRevision}});expect(changedDate.statusCode).toBe(200);expect(changedDate.json().version).toMatchObject({id:middle.id,businessChangeDate:'2030-01-01',createdAt:middle.createdAt,previousVersionId:versions[0].id});
+ const invalidDate=await app.inject({method:'PUT',url:`/api/boms/versions/${middle.id}`,payload:{input:{...base,expectedCurrentVersionId:versions[2].id,businessChangeDate:'2030-02-30'},expectedRevision:changedDate.json().version.editRevision}});expect(invalidDate.statusCode).toBe(422);
+ expect((await app.inject({method:'GET',url:'/api/boms/current?productId='+refs.product.id})).json().version.id).toBe(versions[2].id);
  db.prepare('update bom_versions set business_change_date=null where id=?').run(versions[0].id);
  const legacy=await app.inject({method:'PUT',url:`/api/boms/versions/${versions[0].id}`,payload:{input:{...base,expectedCurrentVersionId:versions[2].id},expectedRevision:0}});expect(legacy.statusCode).toBe(200);expect(legacy.json().version.businessChangeDate).toBeNull();expect(legacy.json().version.createdAt).toBe(versions[0].createdAt);
+});
+
+it('combines category, real product identity, main/project, inclusive business-date range and partial code', async()=>{
+ const input={productId:refs.product.id,businessChangeDate:'2026-10-20',expectedCurrentVersionId:null,items:[{projectItemId:refs.logo.id,drawingId:refs.drawing.id,usesWhiteMaterial:true}]};
+ const saved=(await app.inject({method:'POST',url:'/api/boms/versions',payload:input})).json().version;
+ const main=(db.prepare('select parent_id as id from dictionary_items where id=?').get(refs.logo.id) as {id:number}).id;
+ const params=new URLSearchParams({productCategory:'冰柜',productId:String(refs.product.id),mainCategoryId:String(main),projectItemId:String(refs.logo.id),businessDateFrom:'2026-10-20',businessDateTo:'2026-10-20',fullCode:refs.drawing.fullCode.slice(-6)});
+ const query=async()=>app.inject({method:'GET',url:`/api/boms/query?${params}`});
+ expect((await query()).statusCode).toBe(200);expect((await query()).json().items.map((v:{id:number})=>v.id)).toEqual([saved.id]);
+ for(const [key,value] of [['productCategory','其他'],['productId','99999'],['mainCategoryId','99999'],['businessDateFrom','2026-10-21'],['businessDateTo','2026-10-19']] as const){const old=params.get(key)!;params.set(key,value);expect((await query()).json().items).toEqual([]);params.set(key,old);}
+});
+
+it('prepares the selected BOM version for A4 export without changing history or omitting attachment roles', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'bom-export-'));
+  const service = new BomService(db, () => workspace);
+  const exportApp = Fastify();
+  registerBomRoutes(exportApp, service);
+  try {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxt8AAAAASUVORK5CYII=';
+    const assetPath = join(workspace, '测试.png');
+    writeFileSync(assetPath, Buffer.from(png, 'base64'));
+    const asset = service.importAsset(refs.product.id, assetPath);
+    const input = { productId: refs.product.id, expectedCurrentVersionId: null,
+      businessChangeDate: '2026-10-20', notes:'版本级备注',
+      items: [{ projectItemId: refs.logo.id, drawingId: refs.drawing.id, usesWhiteMaterial: true,
+        material: '白色不锈钢', dimensions: '宽 10 mm', position: '前面板', changeDetails: '旧版本修改', notes: '条目 <备注>',
+        assets: [{ role: 'image' as const, assetId: asset.id }, { role: 'diagram' as const, assetId: asset.id }] }] };
+    const first = service.saveVersion(input).version;
+    const second = service.saveVersion({ ...input, businessChangeDate:'2026-10-21',
+      expectedCurrentVersionId: first.id, items: [{ ...input.items[0], changeDetails: '新版独有内容', assets: [] }] }).version;
+    const response = await exportApp.inject(`/api/boms/versions/${first.id}/export-source?revision=${first.editRevision}`);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+    for (const label of ['A4','产品类别','冰柜','产品型号','业务变更日期','2026-10-20','主类别','项目明细',
+      refs.drawing.fullCode,'生产批次','白色不锈钢','宽 10 mm','前面板','旧版本修改','条目 &lt;备注&gt;',
+      '版本级备注','提交时间','最后修改时间','图片','位置示意图']) expect(response.body).toContain(label);
+    expect(response.body).not.toContain('新版独有内容');
+    for (const link of first.items[0].assets) expect(response.body).toContain(`/api/boms/assets/${link.assetId}/preview`);
+    const other = await exportApp.inject(`/api/boms/versions/${second.id}/export-source?revision=0`);
+    expect(other.body).toContain('未提供');
+    expect(other.body).toContain('新版独有内容');
+    expect((await exportApp.inject(`/api/boms/versions/${first.id}/export-source?revision=1`)).statusCode).toBe(409);
+    rmSync(join(workspace, first.items[0].assets[0].relativePath));
+    const invalid = await exportApp.inject(`/api/boms/assets/${first.items[0].assets[0].assetId}/preview`);
+    expect(invalid.statusCode).toBe(404);
+    expect(invalid.json().error.message).toContain('缺失');
+    expect(service.getVersion(first.id)).toEqual(first);
+    expect(service.getVersion(second.id)).toEqual(second);
+  } finally {
+    await exportApp.close();
+    rmSync(workspace, { recursive: true, force: true });
+  }
 });

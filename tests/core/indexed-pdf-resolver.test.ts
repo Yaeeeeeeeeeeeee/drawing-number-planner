@@ -30,6 +30,13 @@ function index(relativePath = 'inside.pdf', isPresent = true): number {
 }
 
 describe('IndexedPdfResolver', () => {
+  it('opens a real file even when the previous scan marked its index missing', () => {
+    const target = join(workspace, 'returned.pdf'); writeFileSync(target, '%PDF-1.4');
+    const id = index('returned.pdf', false);
+    expect(resolver.resolve(id)).toBe(realpathSync.native(target));
+    expect(repository.getIndexedFile(id)?.isPresent).toBe(false);
+  });
+
   it('returns the canonical path for a present indexed file inside the configured workspace', () => {
     const target = join(workspace, 'nested', 'inside.pdf'); mkdirSync(join(workspace, 'nested')); writeFileSync(target, '%PDF');
     const id = index(join('nested', 'inside.pdf'));
@@ -62,7 +69,7 @@ describe('IndexedPdfResolver', () => {
   });
 
   it('rejects unsafe stored paths and a junction whose real target escapes the workspace', () => {
-    const corruptRowResolver = new IndexedPdfResolver({ getIndexedFile: () => ({ relativePath: '..\\outside.pdf', isPresent: true }) }, settings);
+    const corruptRowResolver = new IndexedPdfResolver({ getIndexedFile: () => ({ relativePath: '..\\outside.pdf', isPresent: true,scannedAt:'2026-11-05T00:00:00Z' }) }, settings);
     expect(() => corruptRowResolver.resolve(1)).toThrowError(expect.objectContaining({ code: 'PATH_OUTSIDE_WORKSPACE' }));
 
     const outside = join(root, 'outside'); mkdirSync(outside); writeFileSync(join(outside, 'escape.pdf'), '%PDF');

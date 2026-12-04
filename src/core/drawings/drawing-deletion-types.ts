@@ -10,6 +10,8 @@ export interface DrawingDeletionReferenceCounts {
   outlinedPdf: number;
   currentBom: number;
   historicalBom: number;
+  deletedBom?: number;
+  bomSnapshots?: number;
   currentMaterial: number;
   historicalMaterial: number;
   lineage: number;
@@ -19,7 +21,7 @@ export interface DrawingDeletionReferenceCounts {
 }
 
 export interface DrawingDeletionBlocker {
-  kind: 'current_bom' | 'current_material' | 'lineage';
+  kind: 'current_bom' | 'current_material' | 'lineage' | 'appearance_usage' | 'historical_occupation' | 'usage_unproven' | 'protected_history';
   count: number;
   message: string;
 }
@@ -30,6 +32,8 @@ export interface DrawingDeletionPreview {
   fullCode: string;
   status: DrawingStatus;
   deletable: boolean;
+  releaseEligible: boolean;
+  releaseBlockers: DrawingDeletionBlocker[];
   references: DrawingDeletionReferenceCounts;
   blockers: DrawingDeletionBlocker[];
 }

@@ -1,90 +1,53 @@
 ---
 name: drawing-number-planner
-description: Preserve and apply the confirmed business rules, data-safety boundaries, and acceptance principles of the Drawing Number Planner project. Use for changes, reviews, debugging, migrations, UI work, or domain questions in this project; do not treat historical documents or current implementation details as permanent rules without verification.
+description: Use when changing, reviewing, debugging, testing or documenting the Drawing Number Planner project and its business data, interfaces or Windows delivery.
 ---
 
 # Drawing Number Planner
 
-Use this skill only for the Drawing Number Planner project. Its purpose is to preserve confirmed domain decisions and prevent accidental restoration of superseded behavior.
+Read the actual working tree, `AGENTS.md`, `PROGRESS.md`, `NEXT_STEPS.md`, current schema/migrations and relevant code/tests before acting. A dated report, branch name, test count or current implementation is evidence, not a permanent business rule. Latest explicit user instructions take precedence.
 
-## Before making decisions
+Classify relevant statements as Current, Confirmed Backlog, Historical, Deprecated or Pending Confirmation. Do not silently resolve a conflict by changing historical data. Current rules below supersede conflicting dated UI designs; necessary compatibility structures and historical safety remain.
 
-First inspect the actual working tree, current implementation, `src/db/schema.sql.ts`, `src/db/migrations.ts`, and the latest `PROGRESS.md` / `NEXT_STEPS.md` when present. Treat code and current migration behavior as implementation evidence, not automatically as business policy.
+## Current rules
 
-Classify every relevant statement as exactly one of:
+- Product identity is the internal product ID. SKU/model may repeat, including within a brand. Do not automatically merge products by text. One product can reference multiple appearance codes; default appearance is a planning default. Independent initial/current appearance management is deprecated in daily UI. Retain old version/binding/usage/merge records and historical FKs.
+- Planning reserves the complete code and explicit product/appearance ownership atomically. Check formal, reliable historical, retained-deleted and inactive occupation. Reservation does not add a BOM item. Explicit reuse preserves original code and ownership.
+- Drawing navigation is product category → model → dictionary main category. The list uses **颜色**, parsed from separate appearance/color codes and the actual dictionary; unknown is 未识别, never guessed from filenames. Main category and project share one line with a stable pastel category label.
+- Drawing business status names are **使用中 / 已停用**, reversible for formal and historical records. Do not display 历史版本 as a third drawing status. Keep reserved as an internal unactivated state with explicit activation; a business label never decides release eligibility.
+- Normal release: a historical scan, formally used drawing, unproven old voided record, or protected PDF/BOM/outbound/lineage/audit reference blocks release. Both business states can enter the same qualification flow. Only proven unused, unreferenced mistaken reservations may release after exact code confirmation. Retained deletion remains distinct from release.
+- V5 independent force release is explicitly authorized: show all affected identities/PDF/BOM/outbound references, then one explicit confirmation. Archive original identity and immutable snapshots, detach current links transactionally, release occupation, and audit. Never delete original files. Rescans of previously force-released codes stay pending; an explicit new-generation file association survives only while its indexed identity and SHA256 remain unchanged. This does not weaken normal release eligibility.
+- PDF product ownership, drawing match, conversion role, disk presence and current business usage are independent. Manual per-index classification survives rescans; do not overwrite conflicting explicit facts. Unique trustworthy candidates may be classified through the authorized explicit operation with backup/transaction/audit; ambiguity remains visible and correctable.
+- V5.2 drawing file detail observes the exact full code in known product directories read-only: source only in the exact 02 directory, outlined files in all exact 03 business batches, sorted by business date. Show one row per batch, current/history by existing business rules rather than mtime; conflicting content remains explicit. Missing index is not physical absence; inaccessible or incomplete ancestors stay unverified. Re-observe identity/scope/quarantine before opening an unindexed file through the existing desktop bridge. Never create indices/reservations in this read path or rediscover released old files as new-generation associations. Preserve all underlying instances/history; no batch selector or duplicate history cards.
+- PDF batch left-click selects; right-click offers only rename/delete, without selecting. Rename changes display name only. Delete only an empty unreferenced internal batch after confirmation and transactional recheck; a fresh successful disk observation may allow cleanup of unprotected stale indices, but unreadable/symlink/nonempty directories cannot be treated as empty; protect all FKs, BOM/outbound/manual-assignment snapshots and product-merge history. A table-tagged merge reference to `material_batches` protects that batch even if empty. Do not infer reference identity from an unrelated numeric ID.
+- V5.2 PDF toolbar uses six icon-only controls with the original Chinese accessible names/title hints and groups on one row: 全选 / 取消选择 / 人工归纳; 排除所选文件 / 恢复所选文件 / 移除文件记录. Selection scope stays loaded/explicit scope, not all database rows. Narrow width scrolls the toolbar internally. Removing indices, exclusion and restoration retain existing safety semantics.
+- Mail templates, contacts and signatures share existing tables. V5.2 Schema23 adds reviewed template-contact-role links, a configured flag distinguishing intentional no recipients from legacy fallback, and append-only original import-source JSON in the existing template. Shared contacts keep original fields/default roles; source worksheet/cell/raw cases survive preview closure and ordinary edits. V5.1 Excel import belongs only in migration checks: read-only editable preview, preserve unknown/history text for explicit review, backup then fingerprint-checked transactional confirmation; never silently overwrite manual edits or duplicate contacts. Daily keys are internal. Drafts use successful ZIP snapshot facts only; update descriptions exclude unchanged files and require reliable comparison or explicit hash-bound confirmation, while original PDFs/ZIP/BOM/history stay untouched. Manufacturer/type/scenario selection is explicit when unknown; reasons are human input, direct body edits need confirmation before replacement, signatures append once, no automatic sending. See docs/v51-mail-delivery-20261027.md.
+- V5.2 permits explicit business-date correction on the exact selected BOM record with valid ISO input; omission preserves a legacy NULL. Record ID, original creation time, version/predecessor/current-pointer identities, other records and immutable correction/outbound snapshots remain protected. A date-only correction must not rearchive unchanged attachments. Explicit attachment reuse resolves the actual predecessor same project/role; ordinary edits keep the current attachment. Outbound uses the explicitly selected batch and package scope; BOM provides auxiliary evidence, without implicitly mixing older batches. QR is independent of formal numbering; manual PDF association and QR business status remain separate.
+- V5.2 fresh package scans enter only `02.未转曲源文件` and `03.量产后的变更文件（已量产的产品看最新日期）` directly under each product. Older directory aliases are historical paths whose rows/references remain unchanged. Use the shared bounded name list and identical SQL/scanner scope; never treat excluded, unobserved paths as physical absence. Source PDFs have a product source node, not a production batch; their table batch display is 未转曲源文件 and batch status is —. Do not automatically clean out-of-scope indices or rewrite unobserved management states. Incomplete traversal rejects the scan before persistence; excluded and unobserved paths cannot become physical absence. Keep configured local paths unchanged; do not apply this scope to QR manual association.
+- Shared tables allow direct header reorder (no six-dot icon), obvious edge resize, local persistence and visible reset; the overall table fits the available container, shrinking returns released width to the rightmost displayed stretchable peer, explicit per-page column alignment wins fallback heuristics, and saved preferences adapt across windows (overflow only at actual minima), actions center in the whole cell and long-list headers stay visible. Product/PDF/drawing/QR long lists use bounded/chunk/virtual scrolling. PDF navigation is product/batch; pending entries follow the tree in the same scrolling region. Filtering never rewrites catalog membership.
+- Windows installation is Chinese with editable paths and a Windows Shell folder picker. Each successful installation has its own marker and asks existing/new DB once; normal restarts reuse the selection. Fresh creates a separate empty data directory without a file chooser; existing DB is checked read-only before atomic profile persistence. Cancel/failure preserves the previous profile and all original data. Preserve a selected Desktop child exactly; selecting the physical Desktop root normalizes to its dedicated `DrawingNumberPlanner` child, including silent `/DIR`. Refuse old sample-bearing targets without deleting them. Installation never resets user data; no sample business DB/PDF is bundled.
 
-- **Current** — stable, confirmed business rule suitable for implementation.
-- **Confirmed Backlog** — confirmed direction, but not implemented or not part of the current scope.
-- **Historical** — retained for traceability only.
-- **Deprecated** — explicitly superseded; do not restore without a new request.
-- **Pending Confirmation** — unresolved or requiring a new user decision.
+## Current AIT packaging workflow — 2026-11-02
 
-Only **Current** rules may silently guide implementation. If code, schema, documents, and tests disagree, report the discrepancy and preserve data until the user resolves any material ambiguity.
+- Schema24 retains catalog, legacy dimensions/rules, durable per-product tasks and archive journal. Schema25 adds retained task deletion metadata and durable original-copy destination, excluding deleted tasks from the unfinished-product lock. Existing rows, mappings and references remain. Tasks use actual product/drawing identity and pin the configured local material root; uploaded AIT assets are immutable. Temporary00 never enters formal scanning.
+- Daily navigation separates 制图任务 immediately after planning from 包材模板 immediately after PDF. Catalog has three tabs; daily config uses Chinese number mapping and 0D/2D/3D matching, preserving old parameter keys/rules. Planning has no dimensions; live row preview and explicit batch reservation remain, and exact saved IDs hand off to tasks/library. Return refresh preserves drafts/results.
+- AIT generation replaces DRAWING_NO only; never rewrite brand/model/color, geometry or layout. Keep legacy mappings in storage and named text/font inspection with manual fallback.
+- New task files go directly in product/00.临时文件 with collision-safe names; old tasks continue at their saved nested paths without automatic movement. Cleanup removes only unchanged owned files actually archived/indexed, never00 or legacy directories. Retained-deleted task files and durable uncommitted copy claims cannot be silently adopted by another task.
+- Confirmed task deletion hides the task and frees its unfinished-product lock transactionally, retaining task snapshots, actual AIT/PDF, indices, occupation and protected business references. Busy generation or incomplete archive/index must settle first. Unfinished deletion needs explicit acknowledgement.
+- PDF quick/type/batch/status/modification-date filters affect lists only. Tree ownership and selected-product exact02/03/all-batch scanning remain independent; failed or incomplete scan never becomes physical absence. Matching never auto-chooses among multiple templates.
+- User-authorized formal PDF modification is a narrow exception: work on a verified copy, review exact hash, compare original, create and verify backup, publish safely, scoped index, then remove only unchanged owned task artifacts. New archive never overwrites. Scanning/classification still never changes originals.
+- Windows Illustrator automation uses local COM/JSX, template copies and editable PDF export; no AI intermediate. Preserve user documents and timeout evidence; no concurrent duplicate export. Without licensed Illustrator and real AIT, contract tests do not establish font/layout fidelity or editable-PDF reopening.
 
-Read the topic reference needed for the task:
+## Safety and references
 
-- [business-rules.md](references/business-rules.md) for domain behavior and classification.
-- [data-safety-and-storage.md](references/data-safety-and-storage.md) for paths, files, migrations, destructive actions, and isolation.
-- [schema-and-domain-model.md](references/schema-and-domain-model.md) for domain entities and how to verify the live schema without hard-coding a version.
-- [ui-and-acceptance.md](references/ui-and-acceptance.md) for interaction principles and verification gates.
-- [historical-and-deprecated-rules.md](references/historical-and-deprecated-rules.md) when evaluating old designs or compatibility questions.
+Never move, rename, overwrite or delete original user PDFs during scanning, classification, cleanup or acceptance. Back up and verify before migrations; use transactions and test rollback, foreign keys, preserved historical rows and immutable snapshots. No startup product merge or automatic historical number release. Test destructive paths only in isolated fixtures. User real data and physical Windows DPI require separate evidence.
 
-## Non-negotiable boundaries
+Read the topic references needed for the task:
 
-- Do not infer a permanent rule from a branch name, current port, temporary database, test count, current data count, or a single acceptance snapshot.
-- Do not modify, move, rename, or delete original user files during indexing or acceptance work unless explicitly authorized.
-- Do not release an occupied drawing number without an explicit release action, exact full-code confirmation, reference-safety checks, and clear confirmation.
-- Do not silently guess when product identity, batch meaning, file ownership, BOM history, or outbound mapping is ambiguous.
-- Do not merge branches, start a new phase, or operate on real user data unless the request explicitly authorizes it.
+- [Business rules](references/business-rules.md)
+- [Data safety and storage](references/data-safety-and-storage.md)
+- [Schema and domain model](references/schema-and-domain-model.md)
+- [UI and acceptance](references/ui-and-acceptance.md)
+- [Historical and deprecated rules](references/historical-and-deprecated-rules.md)
 
-When a task changes a rule, update the classification and supporting reference only after the user has confirmed the new behavior.
-
-
-<!-- drawing-number-planner-ui-baseline-20261013 -->
-## UI baseline and acceptance evidence
-
-For UI, desktop delivery, acceptance claims, or changes affecting confirmed rules, read [the UI baseline and acceptance supplement](references/ui-and-acceptance.md#ui-baseline-and-acceptance-supplement-2026-10-13) and the project documents `docs/approved-ui-alignment-20261013.md` and `docs/desktop-acceptance-20261013.md`. These are dated evidence, not blanket authorization or proof of final acceptance.
-
-Preserve confirmed module layouts and real business safeguards. Keep candidate UI, automated verification, conditional acceptance, manual desktop acceptance, and final release acceptance separate. Before concluding future work, check whether it changes a Current rule, a module UI principle, a deprecated design, or an acceptance boundary; update only affected Skill guidance when a confirmed rule actually changes. Report missing evidence and unresolved discrepancies rather than promoting a candidate or test result to human approval.
-
-
-<!-- drawing-number-planner-workspace-20261014 -->
-## Current UI direction (2026-10-14)
-
-For future UI work, also read [the current workspace supplement](references/ui-and-acceptance.md#minimal-engineering-workspace-supplement-2026-10-14), `docs/minimal-engineering-workspace-design-20261014.md` and `docs/minimal-engineering-workspace-acceptance-20261014.md`. These confirmed decisions supersede conflicting earlier visual constraints only; preserve the 2026-10-13 historical evidence and all business protections. P0 design approval alone does not authorize implementation. Check the latest explicit phase authorization; the 2026-10-14 P1 authorization and evidence are routed by `docs/p1-minimal-workspace-20261014.md`. P1 does not authorize P2 or later phases.
-
-### Later P2 authorization and P1 feedback
-
-The user subsequently gave preliminary approval to P1 and explicitly authorized fixing narrow product/dictionary action wrapping and left-aligning PDF filenames, then continuing directly into P2 for combined acceptance. Read `docs/p2-workspaces-20261014.md` and `docs/superpowers/plans/2026-10-14-p2-workspaces.md` for that scope and fresh evidence. This does not authorize P3–P5, merge, production data, embedded PDF preview or draggable widths. Preliminary P1 approval is not full Windows/DPI or release acceptance.
-
-### P3 authorization (2026-10-15)
-
-The user explicitly authorized P3 and included PDF/dictionary/planning feedback. Read `docs/p3-module-alignment-20261015.md`: module headings use one Chinese title and one Chinese description, without English eyebrows; PDF table columns center except the filename, with single-line batch and batch state; opening file detail preserves list width with local scrolling; dictionary columns align with their toolbar; planning item numbers remain single-line. P3 preserves all confirmed information structures, business actions, semantic colors and historical evidence. No P4 resizing, merge or production-data authorization follows.
-
-### P4 authorization and current refinements (2026-10-15)
-
-User explicitly authorized P4 including latest feedback. Read `docs/p4-workspace-refinement-20261015.md` and the P4 plan. PDF now scrolls only its central file table; product/batch navigation stays fixed and file detail overlays that central workspace, with the narrow modal preserved. Product QR entry is a direct list of real purposes/states rather than a count disclosure. P4 permits constrained, keyboard-accessible panel resizing and reset without persistence; planning/outbound gain visual stage grouping while keeping existing business actions, validation and manual-draft protection. Historical P3 scroll and QR disclosure requirements are superseded only by these confirmed UI changes. No P5/merge/production-data authorization follows.
-
-### Latest P4 existing-data adaptive layout (2026-10-15)
-
-Read `docs/p4-adaptive-data-workspaces-20261015.md` for the user's later all-page width/height refinement. It supersedes the earlier P4 wide PDF overlay: dock detail beside the primary list when the measured width budget permits, use a drawer when narrow, and preserve independent scrolling, resizing, focus and selection. Data regions may use full available width/height while controls remain bounded; preserve complete pagination and all record/history semantics. For this refinement, use existing data read-only and do not create/clone records or run the old 40-record seed to simulate density. Earlier sample evidence remains historical, not real-data acceptance. Explicitly report missing populated data, physical 4K/Windows DPI and native-window evidence. No P5/merge/production write authorization follows.
-
-### Latest P4 BOM query history refinement (2026-10-16)
-
-For the later explicit query-only history comparison request, read `docs/p4-bom-history-comparison-20261016.md` and the matching supplement in `references/ui-and-acceptance.md`. This authorizes summaries, reliable matching, changed-field filtering, project folding and verified historical attachments only in query details. Earlier path hiding is superseded here only by on-demand disclosure; all data safety and manual Windows acceptance boundaries remain.
-
-### P4 historical edit and detail corrections (latest 2026-10-16)
-
-Read `docs/p4-bom-edit-corrections-20261016.md` and the matching business/UI reference supplements. The latest user request explicitly protects original record identity/date/submission time and count on edits, separates batch metadata from field cells, puts copy icons beside values, and removes QR from BOM query fields/diff counting without deleting relationships. This supersedes preceding date-correction/inline-batch-details presentation only; no duplicate-data cleanup, Schema/merge or production write authorization follows.
-
-### Latest BOM copy-control removal (2026-10-16)
-
-The user subsequently requested no copy buttons in BOM details. BOM query first/history fields, batch disclosures, historical attachment path disclosures and edit comparison display complete selectable text without copy controls. This supersedes the preceding inline-copy requirement only within BOM; retain copy actions in other modules and all business/data protections.
-
-### Product archive table and purpose navigation (2026-10-16)
-
-Latest explicit request: see docs/p4-products-list-20261016.md. The real product archive uses exactly eight combined identity/specification/status/purpose/action columns, with only Edit in row actions. No inline detail/edit expansion; lifecycle and protected cleanup remain in the separate product editor. Standard purpose status links use product identity and stable purpose keys; missing, single and multiple records have distinct navigation without automatic writes. Returning preserves filters/scroll and refreshes QR business states; file availability does not infer business state. This supersedes earlier product expansion/dynamic-purpose-column UI rules only. User explicitly paused Windows-package delivery pending further requests; do not package automatically. Preserve Schema, uniqueness, inactive-product creation restrictions and all data safeguards.
-
-### P4 用户确认及 master 合并授权（2026-10-17）
-
-用户确认本轮版本，并随后明确要求“合并到master”。本次将已交付的 fc236a6 应用及后续文档合入 master 已获授权，替代此前 P4 未授权合并的限制。保持既有测试失败、物理Windows/DPI证据边界的诚实记录，不因此修改已确认应用、真实业务数据、Schema或历史文件。合并记录见 docs/p4-master-merge-20261017.md。
+Current use and delivery: `README.md`, `docs/install-and-upgrade.md`, `docs/maintenance.md`. Domain detail: `docs/v4-data-interaction-requirements-20261023.md`, `docs/outbound-v2-requirements-20261020.md`, `docs/v41-backend-verification-20261024.md`. Older phase plans and acceptance reports are historical evidence; they do not cancel a later authorization or establish current feature completion. Inspect the current migration registry rather than hard-coding a schema version from these notes.

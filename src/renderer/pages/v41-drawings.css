@@ -1,0 +1,13 @@
+.drawing-library-page .drawing-category-project{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;min-width:0;white-space:nowrap;overflow:hidden;vertical-align:middle;}
+.drawing-library-page .drawing-category-badge{flex:0 0 auto;max-width:64%;padding:2px 7px;border:0;border-radius:5px;line-height:18px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
+.drawing-library-page .drawing-category-divider{flex:none;color:#858b93;}
+.drawing-library-page .drawing-project-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;}
+.drawing-library-page .status-text:is(.drawing-business-badge,.drawing-version-badge){display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:2px 8px;border:1px solid;border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap;}
+.drawing-library-page .status-text.drawing-business-badge[data-state=active]{background:#e6f2ea;color:#17643A;border-color:#d5e8dc;}
+.drawing-library-page .status-text.drawing-business-badge[data-state=inactive]{background:#f6e8e7;color:#AD342F;border-color:#edd6d4;}
+.drawing-library-page .status-text.drawing-business-badge[data-state=reserved]{background:#f6efdd;color:#775600;border-color:#eae0c6;}
+.drawing-library-page .status-text.drawing-business-badge:is([data-state=historical],[data-state=unknown],[data-state=deleted]){background:#F0F2F4;color:#4B5563;border-color:#CBD1D8;}
+.drawing-library-page .drawing-file-presence.ambiguous{color:#8a5b16;background:#fff0d7;}
+.drawing-library-page .status-text.drawing-version-badge[data-state=current]{background:#e6f2ea;color:#17643a;border-color:#d5e8dc;}
+.drawing-library-page .status-text.drawing-version-badge[data-state=replaced]{background:#e8eff8;color:#365b82;border-color:#d8e6f4;}
+.drawing-library-page .status-text.drawing-version-badge:is([data-state=cancelled],[data-state=pending]){background:#f0f2f4;color:#4b5563;border-color:#cbd1d8;}

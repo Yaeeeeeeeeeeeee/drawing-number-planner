@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { openDatabase, type PlannerDatabase } from '../../src/db/database';
+import { drawingLifecycleSchema } from '../../src/db/schema-v28-drawing-lifecycle';
+import { DrawingLifecycleStore } from '../../src/core/drawings/drawing-lifecycle-store';
+
+let db: PlannerDatabase;
+beforeEach(() => {
+  db = openDatabase(':memory:');
+  db.exec(drawingLifecycleSchema);
+  db.exec(`create table drawing_numbers(id integer primary key,status text,deleted_at text,full_code text,deleted_full_code text);
+    create table historical_drawing_numbers(id integer primary key,status text,deleted_at text,full_code text,deleted_full_code text);
+    insert into drawing_numbers(id,status,deleted_at) values(1,'active',null),(2,'reserved',null),(3,'active','deleted');`);
+});
+afterEach(() => db.close());
+
+const drawing = (id: number) => ({ id, origin: 'planned' as const, productId: 1, appearanceVersionId: 1, mainCategoryId: 1, projectItemId: 1, colorCode: '0' });
+const batch = (id: number, ids: number[]) => ({ id, name: `批次 ${id}`, sequenceNumber: id, businessDate: null, fingerprint: JSON.stringify(ids), drawings: ids.map(drawing) });
+const clock = '2026-12-03T09:00:00.000Z';
+const status = (id: number) => db.prepare('select status from drawing_numbers where id=?').pluck().get(id);
+
+it('baselines without a status write, replaces, cancels, and restores with append-only events', () => {
+  const service = new DrawingLifecycleStore(db);
+  service.observe('workspace', '1:1', [batch(1, [2])], clock);
+  expect(status(2)).toBe('reserved');
+  service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1])], clock);
+  expect(service.read('planned', 2).state).toBe('replaced');
+  expect(status(2)).toBe('reserved');
+  service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1]), batch(3, [])], clock);
+  expect(status(1)).toBe('voided');
+  service.observe('workspace', '1:1', [batch(1, [2]), batch(2, [1]), batch(3, []), batch(4, [1])], clock);
+  expect(status(1)).toBe('active');
+  expect(service.read('planned', 1).events.map(e=>e.kind)).toEqual(['appeared','cancelled','restored']);
+});
+
+it('does not duplicate history and quarantines a changed processed snapshot', () => {
+  const service = new DrawingLifecycleStore(db);
+  const originals = [batch(1, [1]), batch(2, [2])];
+  service.observe('workspace', '1:1', originals, clock);
+  service.observe('workspace', '1:1', originals, clock);
+  expect(service.read('planned', 2).events).toHaveLength(1);
+  service.observe('workspace', '1:1', [batch(1,[1]),batch(2,[1]),batch(3,[3])], clock);
+  expect(service.read('planned', 2).state).toBe('pending');
+  expect(status(2)).toBe('reserved');
+  expect(service.read('planned', 3).events).toHaveLength(0);
+});
+
+it('preserves ambiguous candidate statuses while cancelling an independent slot', () => {
+  const service = new DrawingLifecycleStore(db);
+  db.prepare("update drawing_numbers set deleted_at=null where id=3").run();
+  const baseline = batch(1, [1, 2, 3]);
+  baseline.drawings[1].colorCode = '1';
+  baseline.drawings[2].projectItemId = 2;
+  service.observe('workspace', 'product', [baseline], clock);
+  expect(service.read('planned', 1).state).toBe('pending');
+  service.observe('workspace', 'product', [baseline, batch(2, [1])], clock);
+  expect(service.read('planned', 2).state).toBe('pending');
+  expect(status(2)).toBe('reserved');
+  expect(status(3)).toBe('voided');
+});
+
+it('quarantines a switch in ordering that would move an older processed batch past the head', () => {
+  const service = new DrawingLifecycleStore(db);
+  const older = {...batch(1,[1]), businessDate:'2026-03-01'};
+  const head = {...batch(2,[2]), businessDate:'2026-01-01'};
+  service.observe('workspace','product',[older,head],clock);
+  const newcomer = {...batch(3,[]), sequenceNumber:null, businessDate:'2026-02-01'};
+  service.observe('workspace','product',[older,head,newcomer],clock);
+  expect(service.read('planned',2).latest?.reason).toBe('批次排序与已确认的历史顺序冲突');
+  expect(service.readState('planned',2,'workspace')).toBe('pending');
+  expect(service.read('planned',2).anomalies).toEqual([
+    expect.objectContaining({reason:'批次排序与已确认的历史顺序冲突',recordedAt:clock}),
+  ]);
+  expect(status(2)).toBe('reserved');
+  expect(db.prepare('select batch_id from drawing_lifecycle_heads').pluck().get()).toBe(2);
+});
+
+it('keeps the replacement chain and only adds history for an older batch discovered later', () => {
+  const service = new DrawingLifecycleStore(db);
+  db.prepare("update drawing_numbers set deleted_at=null where id=3").run();
+  const observations = [batch(2,[1]),batch(3,[2]),batch(4,[3]),batch(5,[1])];
+  for (let index=1; index<=observations.length; index++) {
+    service.observe('workspace','product',observations.slice(0,index),clock);
+  }
+  expect(service.read('planned',1).events.map(e=>e.kind)).toEqual(['baseline','replaced','restored']);
+  expect(service.read('planned',2).events.map(e=>[e.kind,e.replacementId])).toEqual([['appeared',null],['replaced',3]]);
+  expect(service.read('planned',3).events.map(e=>[e.kind,e.replacementId])).toEqual([['appeared',null],['replaced',1]]);
+  service.observe('workspace','product',[batch(1,[2]),...observations],clock);
+  expect(service.read('planned',2).events.map(e=>e.kind)).toEqual(['historical','appeared','replaced']);
+  expect(service.read('planned',1).state).toBe('current');
+  expect(status(1)).toBe('active');
+});
+
+it('keeps the head and business state when new batches tie at the highest sequence', () => {
+  const service = new DrawingLifecycleStore(db);
+  const baseline = batch(1,[2]);
+  service.observe('workspace','product',[baseline],clock);
+  service.observe('workspace','product',[baseline,batch(2,[]),{...batch(3,[1]),sequenceNumber:2}],clock);
+  expect(service.read('planned',2).state).toBe('pending');
+  expect(service.read('planned',2).latest?.reason).toBe('无法确定批次业务顺序');
+  expect(status(2)).toBe('reserved');
+});
+
+it('does not use positive evidence before a baseline or when batch order conflicts', () => {
+  const service = new DrawingLifecycleStore(db);
+  const old = batch(1,[1]);
+  const next = batch(2,[2]);
+  service.observe('workspace','product',[old,next],clock,{complete:false});
+  expect(status(2)).toBe('reserved');
+  service.observe('workspace','product',[old],clock);
+  service.observe('workspace','product',[old,next,{...batch(3,[]),sequenceNumber:2}],clock,{complete:false});
+  expect(status(1)).toBe('active');
+  expect(status(2)).toBe('reserved');
+  expect(service.read('planned',2).events).toEqual([]);
+});
+
+it('preserves a manual stop when an already used positive observation becomes a complete batch', () => {
+  const service = new DrawingLifecycleStore(db);
+  const old = batch(1,[1]);
+  const next = batch(2,[2]);
+  service.observe('workspace','product',[old],clock);
+  service.observe('workspace','product',[old,next],clock,{complete:false});
+  expect(status(2)).toBe('active');
+  expect(status(1)).toBe('active');
+  db.prepare("update drawing_numbers set status='voided' where id=2").run();
+  service.recordManualStatus('workspace','planned',2,'active','voided',clock);
+  service.observe('workspace','product',[old,next],clock);
+  expect(status(2)).toBe('voided');
+  expect(service.read('planned',1).state).toBe('replaced');
+  expect(service.read('planned',2).state).toBe('current');
+  expect(service.read('planned',2).events.map(event=>event.kind)).toEqual(['appeared']);
+});

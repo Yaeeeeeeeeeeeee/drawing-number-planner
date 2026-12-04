@@ -12,6 +12,17 @@ import { registerProductRoutes } from '../../src/server/routes/products';
 let db: PlannerDatabase;
 let refs: { brandId: number; productSizeId: number; defaultAppearanceId: number };
 
+it('accepts explicit independent exit choices and rejects unsupported bypass flags', async () => {
+  const service=new ProductService(db);const product=service.create({...refs,sku:'CHOICES',model:'CHOICES',productCategory:'冰柜'});
+  const app=Fastify();registerProductRoutes(app,service,new ProductCleanupService(db));
+  const preview=(await app.inject({method:'GET',url:`/api/products/${product.id}/cleanup-preview`})).json();
+  const payload={confirmed:true,confirmedModel:product.model,selection:{occupancy:'release',history:'purge',expectedFingerprint:preview.choices?.fingerprint,confirmedCodes:[],confirmedHistory:'永久清除历史'}};
+  expect((await app.inject({method:'POST',url:`/api/products/${product.id}/cleanup`,payload:{...payload,force:true}})).statusCode).toBe(400);
+  expect((await app.inject({method:'POST',url:`/api/products/${product.id}/cleanup`,payload})).statusCode).toBe(200);
+  expect(db.prepare('select deleted_at from products where id=?').get(product.id)).toEqual({deleted_at:expect.any(String)});
+  await app.close();
+});
+
 beforeEach(() => {
   db = openDatabase(':memory:');
   migrateDatabase(db, { databaseExists: false, createBackup: () => undefined });
@@ -120,9 +131,8 @@ describe('product API', () => {
   it('returns module counts instead of a foreign-key error when deletion is blocked', async () => {
     const service = new ProductService(db);
     const product = service.create({ ...refs, sku: 'SKU-QR', model: 'ZC220', productCategory: '冰柜' });
-    db.prepare(`update product_qr_codes set target_url = 'https://example.test/manual' where id = (
-      select id from product_qr_codes where product_id = ? order by id limit 1
-    )`).run(product.id);
+    db.prepare(`insert into product_qr_codes(product_id,purpose_id,name,target_url,status,created_at,updated_at)
+      values(?,1,'已配置二维码','https://example.test/manual','active','2026-10-20','2026-10-20')`).run(product.id);
     const app = Fastify(); registerProductRoutes(app, service);
 
     const response = await app.inject({ method: 'DELETE', url: `/api/products/${product.id}` });
@@ -171,4 +181,23 @@ describe('product API', () => {
     expect(confirmed.json()).toEqual({ product: expect.objectContaining({ sku: 'SKDZC220JP' }), linkedHistoricalCount: 1 });
     await app.close();
   });
+});
+
+it('saves category and same-category model ordering and rejects stale or cross-category moves', async () => {
+  const service = new ProductService(db);
+  const create = (model: string, productCategory: string) =>
+    service.create({...refs,sku:model,model,productCategory}).id;
+  const first = create('FIRST','冰柜'), second = create('SECOND','冰柜'), other = create('OTHER','冰箱');
+  const app = Fastify();
+  registerProductRoutes(app,service);
+  try {
+    const put = (payload: object) => app.inject({method:'PUT',url:'/api/products/catalog-order',payload});
+    expect((await put({kind:'category',expected:['冰柜','冰箱'],order:['冰箱','冰柜']})).statusCode).toBe(200);
+    expect((await put({kind:'product',category:'冰柜',expected:[first,second],order:[second,first]})).statusCode).toBe(200);
+    expect((await put({kind:'product',category:'冰柜',expected:[first,second],order:[second,first]})).statusCode).toBe(409);
+    expect((await put({kind:'product',category:'冰柜',expected:[second,first],order:[other,first]})).statusCode).toBe(409);
+    const added = create('NEW','冰柜'), category = create('M3','洗衣机');
+    expect(new ProductService(db).list({status:'all'}).items.map(entry=>entry.id)).toEqual([other,second,first,added,category]);
+    expect(service.list({productCategory:'冰柜'}).items.map(entry=>entry.id)).toEqual([second,first,added]);
+  } finally { await app.close(); }
 });

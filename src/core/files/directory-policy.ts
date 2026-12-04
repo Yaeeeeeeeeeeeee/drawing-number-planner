@@ -30,3 +30,5 @@ export function parseProductDirectory(relativePath: string): DirectoryProductCon
     model: segments[1].slice(separator + 1),
   };
 }
+
+export {isProductionChangeDirectory,isMaterialDirectory,isMaterialPdfPath,isSourcePdfPath} from './material-directory-policy.js';

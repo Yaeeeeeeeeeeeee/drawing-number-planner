@@ -1,7 +1,7 @@
 import type { LocalServiceConnection, LocalServiceHealth } from './local-service-controller.js';
 
 type RecoverableTaskStatus = 'queued' | 'running' | 'finalizing' | 'completed' | 'failed' | 'cancelled';
-export interface RecoverableTask { id: string; status: RecoverableTaskStatus; createdAt: string; kind?: string; progress?: { message?: string } }
+export interface RecoverableTask { id: string; status: RecoverableTaskStatus; createdAt: string; kind?: string; progress?: { message?: string; phase?: string } }
 
 export class RecoveryError extends Error {
   constructor(readonly code: 'TASK_NOT_CANCELLABLE' | 'TASK_CANCEL_TIMEOUT' | 'RECOVERY_BUSY' | 'RECOVERY_FAILED', message: string) {
@@ -10,6 +10,7 @@ export class RecoveryError extends Error {
 }
 
 interface RecoveryDependencies {
+  reselectDatabase?(): Promise<{ok:true;cancelled:boolean}>;
   serviceHealth(): LocalServiceHealth;
   restartService(): Promise<LocalServiceConnection>;
   listTasks(): Promise<RecoverableTask[]>;
@@ -48,6 +49,11 @@ function activeTasks(tasks: RecoverableTask[]): RecoverableTask[] {
 export class RecoveryController {
   constructor(private readonly dependencies: RecoveryDependencies) {}
 
+  async reselectDatabase(): Promise<{ok:true;cancelled:boolean}> {
+    if (!this.dependencies.reselectDatabase) throw new Error('当前环境不支持重新选择数据库');
+    return this.dependencies.reselectDatabase();
+  }
+
   async status(): Promise<RecoveryStatus> {
     const service = this.dependencies.serviceHealth().status;
     if (service !== 'running') return { service, activeTask: null };
@@ -81,7 +87,7 @@ export class RecoveryController {
     const tasks = this.dependencies.serviceHealth().status === 'running'
       ? activeTasks(await this.dependencies.listTasks()) : [];
     if (tasks.length > 0) {
-      await Promise.all(tasks.filter((task) => task.status !== 'finalizing')
+      await Promise.all(tasks.filter((task) => task.status !== 'finalizing' && task.progress?.phase !== 'stopping')
         .map((task) => this.dependencies.cancelTask(task.id)));
       const stopped = await Promise.all(tasks.map((task) => this.dependencies.waitForTask(task.id, 5_000)));
       if (stopped.some((done) => !done)) {
@@ -96,7 +102,7 @@ export class RecoveryController {
 }
 
 export function createNativeRecoveryActions(controller: RecoveryController) {
-  type ActionName = 'terminateTask' | 'reloadRenderer' | 'restartService' | 'relaunchApp';
+  type ActionName = 'terminateTask' | 'reloadRenderer' | 'restartService' | 'relaunchApp' | 'reselectDatabase';
   let inFlight: { name: ActionName; promise: Promise<unknown> } | null = null;
   const run = <T>(name: ActionName, action: () => Promise<T>): Promise<T> => {
     if (inFlight) {
@@ -110,6 +116,7 @@ export function createNativeRecoveryActions(controller: RecoveryController) {
     return promise;
   };
   return {
+    reselectDatabase: () => run('reselectDatabase', () => controller.reselectDatabase()),
     terminateTask: () => run('terminateTask', () => controller.terminateTask()),
     reloadRenderer: () => run('reloadRenderer', () => controller.reloadRenderer()),
     restartService: () => run('restartService', () => controller.restartService()),

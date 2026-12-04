@@ -1,12 +1,15 @@
+import { useModalFocus } from './useModalFocus';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronsLeft, ListTree } from 'lucide-react';
 import { PanelResizeHandle } from './PanelResizeHandle';
 import { useWorkspaceExtent } from './useWorkspaceExtent';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
 /** Layout only; panel movement never changes record selection or business state. */
-export function ModuleWorkspace({ children, navigation, detail, detailLabel, detailIdentity, onCloseDetail, fileWorkspace = false, resizable = false, drawingWorkspace = false }: {
-  children: ReactNode; navigation?: ReactNode; detail?: ReactNode; detailLabel: string;
-  detailIdentity?: number | string; onCloseDetail(): void; fileWorkspace?: boolean; resizable?: boolean; drawingWorkspace?: boolean;
+export function ModuleWorkspace({ children, navigation, detail, detailLabel, detailIdentity, onCloseDetail, fileWorkspace = false, resizable = false, drawingWorkspace = false, hideLayoutReset = false, navigationAnchor }: {
+  children: ReactNode; navigation?: ReactNode | ((controls: {collapseControl: ReactNode}) => ReactNode); detail?: ReactNode; detailLabel: string;
+  detailIdentity?: number | string; onCloseDetail(): void; fileWorkspace?: boolean; resizable?: boolean; drawingWorkspace?: boolean; hideLayoutReset?: boolean; navigationAnchor?: HTMLElement | null;
 }) {
   const root = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -14,14 +17,18 @@ export function ModuleWorkspace({ children, navigation, detail, detailLabel, det
   const detailOrigin = useRef<HTMLElement | null>(null), hadDetail = useRef(false);
   const { width, height } = useWorkspaceExtent(root);
   const [navigationOpen, setNavigationOpen] = useState(false), [navigationCollapsed, setNavigationCollapsed] = useState(false);
-  const [preferredNavigation, setPreferredNavigation] = useState(drawingWorkspace ? 260 : 220), [preferredDetail, setPreferredDetail] = useState(drawingWorkspace ? 560 : 380);
+  const catalogWorkspace = fileWorkspace || drawingWorkspace;
+  const defaultNavigation = fileWorkspace ? 310 : catalogWorkspace ? 300 : 220;
+  const minimumNavigation = fileWorkspace ? 220 : catalogWorkspace ? 260 : 180;
+  const [preferredNavigation, setPreferredNavigation] = useState(defaultNavigation), [preferredDetail, setPreferredDetail] = useState(drawingWorkspace ? 640 : 380);
   const closeRef = useRef(onCloseDetail); closeRef.current = onCloseDetail;
-  const maxNavigation = Math.max(180, Math.min(280, width - 820));
-  const navigationWidth = clamp(preferredNavigation, 180, maxNavigation);
+  useEffect(()=>{const reset=()=>{setPreferredNavigation(defaultNavigation);setPreferredDetail(drawingWorkspace?640:380);};window.addEventListener('module-workspace:reset-layout',reset);return()=>window.removeEventListener('module-workspace:reset-layout',reset);},[defaultNavigation,drawingWorkspace]);
+  const maxNavigation = Math.max(minimumNavigation, Math.min(fileWorkspace ? 420 : catalogWorkspace ? 420 : 280, width - 820));
+  const navigationWidth = clamp(preferredNavigation, minimumNavigation, maxNavigation);
   const navigationDocked = width >= navigationWidth + 820 && !navigationCollapsed;
   const centerWidth = width - (navigation && navigationDocked ? navigationWidth + 10 : 0);
-  const maxDetail = Math.max(300, Math.min(drawingWorkspace ? 600 : 480, centerWidth - 810));
-  const detailWidth = clamp(drawingWorkspace && width < 1800 ? Math.min(520, preferredDetail) : preferredDetail, 300, maxDetail);
+  const maxDetail = drawingWorkspace ? 680 : Math.max(300, Math.min(480, centerWidth - 810));
+  const detailWidth = clamp(preferredDetail, drawingWorkspace ? 600 : 300, maxDetail);
   const detailDocked = centerWidth >= 800 + detailWidth + 10;
   const detailModal = Boolean(detail) && !detailDocked;
   const navigationModal = Boolean(navigation) && navigationOpen && !navigationDocked && !detailModal;
@@ -43,56 +50,37 @@ export function ModuleWorkspace({ children, navigation, detail, detailLabel, det
     if (navigationFocus.current === 'panel' && navigationDocked) root.current?.querySelector<HTMLButtonElement>('.navigation-fold')?.focus();
     navigationFocus.current = null;
   }, [navigationDocked]);
-  useEffect(() => {
-    if (!modal || !panel.current) return;
-    const current = panel.current, previousFocus = document.activeElement as HTMLElement | null;
-    // Make every background sibling inert, including the shell header/navigation.
-    const background: Array<[HTMLElement, boolean]> = [];
-    for (let node: HTMLElement | null = current; node?.parentElement && node.parentElement !== document.body; node = node.parentElement) {
-      for (const sibling of node.parentElement.children) if (sibling !== node && sibling instanceof HTMLElement && !sibling.classList.contains('module-backdrop')) {
-        background.push([sibling, sibling.hasAttribute('inert')]); sibling.setAttribute('inert', '');
-      }
-    }
-    const controls = () => [...current.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]')]
-      .filter(el => !el.closest('[hidden],[inert]') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden');
-    if (!current.contains(document.activeElement)) (controls()[0] ?? current).focus();
-    const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === 'Escape') { event.preventDefault(); modal === 'detail' ? closeRef.current() : setNavigationOpen(false); }
-      if (event.key === 'Tab') {
-        const all = controls(), first = all[0], last = all.at(-1);
-        if (!first || !last) { event.preventDefault(); current.focus(); return; }
-        if (!current.contains(document.activeElement) || event.shiftKey && document.activeElement === first) {
-          event.preventDefault(); (event.shiftKey ? last : first).focus();
-        } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-      }
-    };
-    document.addEventListener('keydown', keydown);
-    return () => {
-      document.removeEventListener('keydown', keydown);
-      for (const [element, wasInert] of background) if (!wasInert) element.removeAttribute('inert');
-      const stillEditing = current.isConnected && !current.hidden && current.contains(document.activeElement);
-      const origin = modal === 'detail' ? detailOrigin.current ?? previousFocus : previousFocus;
-      if (!stillEditing && origin?.isConnected) origin.focus();
-    };
-  }, [modal, detailIdentity]);
+  useModalFocus({ panel, open: Boolean(modal), identity: `${modal}-${detailIdentity ?? ''}`,
+    onClose: () => modal === 'detail' ? closeRef.current() : setNavigationOpen(false),
+    returnFocus: () => modal === 'detail' ? detailOrigin.current : toggle.current,
+  });
 
   const navVisible = navigationDocked || navigationModal;
+  const closeNavigation = () => { if(navigationDocked) { navigationFocus.current = 'toggle'; setNavigationCollapsed(true); } setNavigationOpen(false); };
+  const collapseControl = <button type="button" className="text-button navigation-fold" aria-label={navigationDocked ? '收起产品导航' : '关闭产品导航'} title={navigationDocked ? '收起产品导航' : '关闭产品导航'} onClick={closeNavigation}><ChevronsLeft size={18} strokeWidth={1.8} aria-hidden="true"/></button>;
+  const integratedNavigation = typeof navigation === 'function';
+  const navigationToggle = navigation && !navigationDocked && <button ref={toggle}
+    className="secondary-button module-navigation-toggle" type="button" aria-expanded={navigationModal}
+    aria-label="产品／批次导航" title="产品／批次导航"
+    onClick={() => { const canDock = !navigationAnchor && width >= navigationWidth + 820; if (canDock) navigationFocus.current = 'panel'; setNavigationCollapsed(!canDock); setNavigationOpen(!canDock); }}>
+    {navigationAnchor ? <ListTree size={18} aria-hidden="true"/> : '产品／批次导航'}
+  </button>;
   return <div ref={root} className={`module-workspace-viewport p4-workspace adaptive-data-workspace ${fileWorkspace ? 'file-workspace' : ''} ${drawingWorkspace ? 'drawing-workspace' : ''}`} style={{ '--workspace-available-height': `${height}px` } as CSSProperties}>
-    {(navigation && !navigationDocked || resizable && (preferredNavigation !== (drawingWorkspace ? 260 : 220) || preferredDetail !== (drawingWorkspace ? 560 : 380))) && <div className="module-workspace-tools">
-      {navigation && !navigationDocked && <button ref={toggle} className="secondary-button module-navigation-toggle" type="button" aria-expanded={navigationModal} onClick={() => { const canDock = width >= navigationWidth + 820; if (canDock) navigationFocus.current = 'panel'; setNavigationCollapsed(false); setNavigationOpen(!canDock); }}>产品／批次导航</button>}
-      {resizable && (preferredNavigation !== (drawingWorkspace ? 260 : 220) || preferredDetail !== (drawingWorkspace ? 560 : 380)) && <button className="text-button" type="button" onClick={() => { setPreferredNavigation(drawingWorkspace ? 260 : 220); setPreferredDetail(drawingWorkspace ? 560 : 380); }}>恢复默认宽度</button>}
+    {navigationAnchor && navigationToggle && createPortal(navigationToggle,navigationAnchor)}
+    {(!navigationAnchor && navigationToggle || !hideLayoutReset && resizable && (preferredNavigation !== defaultNavigation || preferredDetail !== (drawingWorkspace ? 640 : 380))) && <div className="module-workspace-tools">
+      {!navigationAnchor && navigationToggle}
+      {!hideLayoutReset && resizable && (preferredNavigation !== defaultNavigation || preferredDetail !== (drawingWorkspace ? 640 : 380)) && <button className="text-button" type="button" onClick={() => { setPreferredNavigation(defaultNavigation); setPreferredDetail(drawingWorkspace ? 640 : 380); }}>恢复默认宽度</button>}
     </div>}
     <div className={`p4-workspace-grid ${navigation && navigationDocked ? 'has-navigation' : ''}`} style={{ gridTemplateColumns: navigation && navigationDocked ? `${navigationWidth}px 10px minmax(0,1fr)` : 'minmax(0,1fr)' }}>
       {navigation && <div ref={navigationModal ? panel : undefined} className={`module-navigation ${navigationModal ? 'module-drawer' : ''}`} hidden={!navVisible}
         role={navigationModal ? 'dialog' : undefined} aria-modal={navigationModal || undefined} aria-label="产品／批次导航" tabIndex={-1}>
-        {navigationDocked ? <button type="button" className="text-button navigation-fold" onClick={() => { navigationFocus.current = 'toggle'; setNavigationCollapsed(true); setNavigationOpen(false); }}>收起产品导航</button> : <button type="button" className="secondary-button" onClick={() => setNavigationOpen(false)}>关闭产品导航</button>}
-        <div onClick={event => { if (!navigationDocked && (event.target as HTMLElement).closest('button')) setNavigationOpen(false); }}>{navigation}</div>
+        {!integratedNavigation && (navigationDocked ? <button type="button" className="text-button navigation-fold" onClick={closeNavigation}>收起产品导航</button> : <button type="button" className="secondary-button" onClick={closeNavigation}>关闭产品导航</button>)}
+        <div className="module-navigation-content" onClick={event => { if (!navigationDocked && (event.target as HTMLElement).closest(fileWorkspace || integratedNavigation ? '[data-navigation-select]' : 'button')) setNavigationOpen(false); }}>{typeof navigation === 'function' ? navigation({collapseControl}) : navigation}</div>
       </div>}
-      {navigation && navigationDocked && resizable && <PanelResizeHandle label="调整产品导航宽度" value={navigationWidth} min={180} max={maxNavigation} onChange={setPreferredNavigation} />}
+      {navigation && navigationDocked && resizable && <PanelResizeHandle label="调整产品导航宽度" value={navigationWidth} min={minimumNavigation} max={maxNavigation} onChange={setPreferredNavigation} />}
       <div className={`module-center ${detail && detailDocked ? 'docked-detail' : ''}`} style={{ gridTemplateColumns: detail && detailDocked ? `minmax(0,1fr) 10px ${detailWidth}px` : 'minmax(0,1fr)' }}>
         <div className="module-list">{children}</div>
-        {detail && detailDocked && resizable && <PanelResizeHandle label="调整详情宽度" value={detailWidth} min={300} max={maxDetail} reversed onChange={setPreferredDetail} />}
+        {detail && detailDocked && resizable && <PanelResizeHandle label="调整详情宽度" value={detailWidth} min={drawingWorkspace ? 600 : 300} max={maxDetail} reversed onChange={setPreferredDetail} />}
         {detail && <div ref={detailModal ? panel : undefined} className={`module-detail ${detailModal ? 'module-drawer' : ''}`}
           role={detailModal ? 'dialog' : undefined} aria-modal={detailModal || undefined} aria-label={`${detailLabel}窗口`} tabIndex={-1}>{detail}</div>}
       </div>

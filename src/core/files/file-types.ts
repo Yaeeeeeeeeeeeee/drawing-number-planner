@@ -29,9 +29,22 @@ export interface HistoricalDrawingScanRecord extends ParsedDrawingCode {
 }
 
 export interface FileSearchFilters {
+  materialSource?: boolean;
+  managementState?: 'included' | 'ignored' | 'needs_review' | 'all';
   keyword?: string;
+  keywordIn?: 'file-name-or-code';
   productId?: number;
+  appearanceVersionId?: number;
   materialBatchId?: number;
+  /** Optional intersection with the independently selected navigation batch. */
+  filterProductId?: number;
+  filterCategory?: string;
+  navigationMaterialBatchId?: number;
+  /** Inclusive file modification instants; list/count filters never restrict a scan. */
+  modifiedFrom?: string;
+  modifiedTo?: string;
+  productCategory?: string;
+  unassociatedProduct?: boolean;
   matchStatus?: FileMatchStatus;
   conversionType?: ConversionType;
   presence?: FilePresence;
@@ -40,7 +53,10 @@ export interface FileSearchFilters {
 }
 
 export interface PdfFileView extends FileScanRecord {
+  presenceStatus?: import('./pdf-presence.js').PdfPresenceStatus;
+  presenceMessage?: string;
   id: number;
+  managementState?: 'included' | 'ignored' | 'needs_review';
   historicalDrawingId: number | null;
   historicalFullCode: string | null;
   classificationWarning: string | null;
@@ -72,7 +88,10 @@ export interface FileScanComparison {
   added: number; missing: number; moved: number; changed: number; unchanged: number;
 }
 
+export type FileScanScope = { kind: 'workspace' } | { kind: 'products'; productDirectories: string[] };
+
 export interface FileScanRunView extends FileScanComparison {
+  scope?: { kind: 'workspace' | 'products'; productDirectories: string[] };
   id: number; completedAt: string; currentTotal: number;
 }
 
@@ -85,3 +104,21 @@ export interface FileScanChangesView {
   scan: FileScanRunView;
   changes: { added: FileScanChangeView[]; missing: FileScanChangeView[]; changed: FileScanChangeView[] };
 }
+
+/** Manual filters shared by the file list and navigation counts; navigation scope is excluded. */
+export type FileNavigationFilters = Pick<FileSearchFilters, 'keyword' | 'matchStatus' | 'conversionType' | 'presence' | 'managementState' | 'materialBatchId' | 'modifiedFrom' | 'modifiedTo'>;
+
+export interface FileNavigationResult {
+  sources?: Array<{productId:number;count:number}>;
+  /** Stable ownership of indexed batches, independent of the current manual filters. */
+  batchProducts?: Array<{materialBatchId:number;productId:number|null}>;
+  appearances?: Array<{appearanceVersionId:number;count:number}>;
+  appearanceBatches?: Array<{appearanceVersionId:number;materialBatchId:number;productId:number|null;count:number}>;
+  total: number;
+  unassociatedProducts: number;
+  categories: Array<{ name: string; count: number }>;
+  products: Array<{ productId: number; count: number }>;
+  batches: Array<{ materialBatchId: number; productId: number | null; count: number }>;
+}
+
+export type {PdfClassificationInput, PdfClassificationApplyInput, PdfClassificationPreview, PdfClassificationEntry, PdfClassificationResult} from './pdf-classification.js';

@@ -45,7 +45,11 @@ export function registerProductRoutes(app: FastifyInstance, service: ProductServ
     });
     app.post('/api/products/:id/cleanup', async (request, reply) => {
       const params = idSchema.safeParse(request.params);
-      const input = z.object({ confirmed: z.literal(true), confirmedModel: z.string().min(1) }).strict().safeParse(request.body);
+      const input = z.object({ confirmed: z.literal(true), confirmedModel: z.string().min(1), selection:z.object({
+        occupancy:z.enum(['retain_occupied','release']),history:z.enum(['retain','purge']),expectedFingerprint:z.string().regex(/^[a-f0-9]{64}$/),
+        confirmedCodes:z.array(z.object({signedId:z.number().int().refine(value=>value!==0),confirmedCode:z.string().min(1)}).strict()).optional(),
+        confirmedHistory:z.string().optional(),
+      }).strict().optional() }).strict().safeParse(request.body);
       if (!params.success || !input.success) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: '请确认清理范围并输入产品型号' } });
       try { return cleanup.cleanup(params.data.id, input.data); } catch (error) { return sendProductError(error, reply); }
     });
@@ -59,6 +63,21 @@ export function registerProductRoutes(app: FastifyInstance, service: ProductServ
     }).safeParse(request.query);
     if (!query.success) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: '产品筛选条件无效' } });
     return service.list(query.data);
+  });
+
+  const categoryOrder = z.array(z.string());
+  const productOrder = z.array(z.number().int().positive());
+  const orderRequest = z.discriminatedUnion('kind', [
+    z.object({kind:z.literal('category'), expected:categoryOrder, order:categoryOrder}).strict(),
+    z.object({kind:z.literal('product'), category:z.string(), expected:productOrder, order:productOrder}).strict(),
+  ]);
+  app.put('/api/products/catalog-order', async (request, reply) => {
+    const parsed = orderRequest.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({error:{code:'INVALID_ORDER', message:'产品排序参数无效'}});
+    if (!service.saveOrder(parsed.data)) {
+      return reply.code(409).send({error:{code:'ORDER_CHANGED', message:'产品清单或顺序已变化，请刷新后重试'}});
+    }
+    return {ok:true};
   });
 
   app.get('/api/products/historical-candidates', async () => service.listHistoricalCandidates());

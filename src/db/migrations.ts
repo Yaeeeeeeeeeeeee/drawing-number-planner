@@ -1,6 +1,17 @@
+import { drawingLifecycleSchema } from "./schema-v28-drawing-lifecycle.js";
+import { createHash } from 'node:crypto';
 import type { PlannerDatabase } from './database.js';
+import { schemaVersionTwentyOne } from './schema-v21-force-release.js';
+import { schemaVersionTwentyTwo } from './schema-v22-email.js';
+import { schemaVersionTwentyThree } from './schema-v23-template-contacts.js';
+import { schemaVersionTwentyFour } from './schema-v24-packaging.js';
+import { schemaVersionTwentyFive } from './schema-v25-task-ui.js';
 import { toWorkspacePathKey } from '../core/files/workspace-paths.js';
 import {
+  schemaVersionTwenty,
+  schemaVersionNineteen,
+  schemaVersionSeventeen,
+  schemaVersionSixteen,
   schemaVersionFive,
   schemaVersionFourteen,
   schemaVersionFour,
@@ -46,6 +57,14 @@ function hasProductColumn(database: PlannerDatabase, name: string): boolean {
 function hasBatchPathIndex(database: PlannerDatabase): boolean {
   return Boolean(database.prepare(`select 1 from sqlite_master
     where type = 'index' and name = 'material_batches_relative_path_nocase_unique'`).get());
+}
+
+function missingAssetRemovalColumn(database: PlannerDatabase): boolean {
+  return !(database.pragma('table_info(bom_item_assets)') as Array<{ name: string }>).some(column => column.name === 'deleted_at');
+}
+
+export function isCurrentMigrationComplete(database: PlannerDatabase): boolean {
+  return currentVersion(database) === CURRENT_SCHEMA_VERSION && hasBatchPathIndex(database) && !missingAssetRemovalColumn(database);
 }
 
 function ensureBatchPathIndex(database: PlannerDatabase): void {
@@ -723,11 +742,74 @@ function applyDrawingDeletionSchema(database: PlannerDatabase): void {
   `);
 }
 
+function rebuildVersionedQr(database: PlannerDatabase): void {
+  const triggers=database.prepare("select name,sql from sqlite_master where type='trigger' and instr(lower(sql),'product_qr_codes')>0 order by name").all() as Array<{name:string;sql:string}>;
+  const indexes=database.prepare("select sql from sqlite_master where type='index' and tbl_name='product_qr_codes' and sql is not null").all() as Array<{sql:string}>;
+  const highWater=database.prepare("select seq from sqlite_sequence where name='product_qr_codes'").get() as {seq:number}|undefined;
+  for(const t of triggers)database.exec(`drop trigger ${quoteIdentifier(t.name)}`);
+  database.exec(`CREATE TABLE product_qr_codes_v16(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,product_id INTEGER NOT NULL REFERENCES products(id),
+    purpose_id INTEGER NOT NULL REFERENCES qr_purposes(id),name TEXT NOT NULL,target_url TEXT,
+    status TEXT NOT NULL DEFAULT 'inactive' CHECK(status IN ('active','inactive')),
+    created_at TEXT NOT NULL,updated_at TEXT NOT NULL,deleted_at TEXT,
+    appearance_version_id INTEGER REFERENCES product_appearance_versions(id),
+    UNIQUE(product_id,purpose_id,appearance_version_id));
+    INSERT INTO product_qr_codes_v16(id,product_id,purpose_id,name,target_url,status,created_at,updated_at,deleted_at)
+    SELECT id,product_id,purpose_id,name,target_url,status,created_at,updated_at,deleted_at FROM product_qr_codes;
+    DROP TABLE product_qr_codes;
+    ALTER TABLE product_qr_codes_v16 RENAME TO product_qr_codes;
+    CREATE UNIQUE INDEX product_qr_codes_shared_purpose_unique ON product_qr_codes(product_id,purpose_id) WHERE appearance_version_id IS NULL;`);
+  for(const index of indexes)database.exec(index.sql);
+  database.exec(`CREATE TRIGGER qr_appearance_owner_insert BEFORE INSERT ON product_qr_codes
+    WHEN NEW.appearance_version_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM product_appearance_versions a JOIN product_identity_members m ON m.raw_product_id=NEW.product_id WHERE a.id=NEW.appearance_version_id AND a.product_id=m.canonical_product_id)
+    BEGIN SELECT RAISE(ABORT,'二维码外观不属于同产品'); END;
+    CREATE TRIGGER qr_appearance_owner_update BEFORE UPDATE OF product_id,appearance_version_id ON product_qr_codes
+    WHEN NEW.appearance_version_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM product_appearance_versions a JOIN product_identity_members m ON m.raw_product_id=NEW.product_id WHERE a.id=NEW.appearance_version_id AND a.product_id=m.canonical_product_id)
+    BEGIN SELECT RAISE(ABORT,'二维码外观不属于同产品'); END;`);
+
+  if(highWater)restoreAutoincrementHighWater(database,'product_qr_codes',highWater.seq);
+  const canonical=(value:string)=>`coalesce((select canonical_product_id from product_identity_members where raw_product_id=${value}),${value})`;
+  for(const trigger of triggers){
+    let sql=trigger.sql;
+    sql=sql.replaceAll('version.product_id = qr.product_id',`${canonical('version.product_id')} = ${canonical('qr.product_id')} AND (qr.appearance_version_id IS NULL OR qr.appearance_version_id=version.appearance_version_id)`);
+    if(trigger.name==='product_qr_codes_bom_link_product_guard')sql=sql.replaceAll('version.product_id <> NEW.product_id',`(${canonical('version.product_id')} <> ${canonical('NEW.product_id')} OR (NEW.appearance_version_id IS NOT NULL AND NEW.appearance_version_id IS NOT version.appearance_version_id))`);
+    // bom_versions_product_guard has no NEW.appearance_version_id QR comparison: retain raw history guards there.
+    if(trigger.name==='bom_items_qr_product_guard')sql=sql.replaceAll('qr.product_id <> version.product_id',`(${canonical('qr.product_id')} <> ${canonical('version.product_id')} OR (qr.appearance_version_id IS NOT NULL AND qr.appearance_version_id IS NOT version.appearance_version_id))`);
+    if(trigger.name==='product_qr_codes_bom_link_product_guard')sql=sql.replace('BEFORE UPDATE OF product_id','BEFORE UPDATE OF product_id, appearance_version_id');
+    database.exec(sql);
+  }
+}
+
+/** Applies the retained v16 structural step inside the caller's migration transaction. */
+export function applyAppearanceVersionSchema(database: PlannerDatabase): void {
+  database.exec(schemaVersionSixteen);
+  database.pragma('defer_foreign_keys = ON');
+  rebuildVersionedQr(database);
+  if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('外观迁移关联校验失败');
+  database.pragma('defer_foreign_keys = OFF');
+}
+
+export const CURRENT_SCHEMA_VERSION = 28;
+
+/** Bound preservation checks by one row, including BLOBs in large existing databases. */
+function tableContentDigest(database: PlannerDatabase, table: string): string {
+  const digest=createHash('sha256');let count=0;
+  for(const row of database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).raw().iterate() as Iterable<Array<unknown>>) {
+    digest.update('row:');count++;
+    for(const value of row) {
+      if(value===null){digest.update('null;');continue;}
+      const bytes=Buffer.isBuffer(value)?value:Buffer.from(String(value));
+      digest.update(`${Buffer.isBuffer(value)?'blob':typeof value}:${bytes.length}:`);digest.update(bytes);digest.update(';');
+    }
+  }
+  return `${count}:${digest.digest('hex')}`;
+}
+
 export function migrateDatabase(database: PlannerDatabase, safety: MigrationSafety): MigrationResult {
   const from = currentVersion(database);
-  if (from > 15) throw new Error(`数据库版本 ${from} 高于当前软件支持的版本 15`);
-  if (from >= 15) {
-    const missingAssetRemoval = !(database.pragma('table_info(bom_item_assets)') as Array<{ name: string }>).some((column) => column.name === 'deleted_at');
+  if (from > CURRENT_SCHEMA_VERSION) throw new Error(`数据库版本 ${from} 高于当前软件支持的版本 ${CURRENT_SCHEMA_VERSION}`);
+  if (from >= CURRENT_SCHEMA_VERSION) {
+    const missingAssetRemoval = missingAssetRemovalColumn(database);
     if (!hasBatchPathIndex(database) || missingAssetRemoval) {
       if (safety.databaseExists) safety.createBackup();
       database.transaction(() => {
@@ -739,6 +821,10 @@ export function migrateDatabase(database: PlannerDatabase, safety: MigrationSafe
     return { from, to: from };
   }
   if (safety.databaseExists) safety.createBackup();
+  if (database.inTransaction) throw new Error('Schema升级必须在独立事务中执行');
+  const foreignKeys = database.pragma('foreign_keys', { simple: true });
+  database.pragma('foreign_keys = OFF');
+  try {
   database.transaction(() => {
     if (from < 1) database.exec(schemaVersionOne);
     if (from < 2) {
@@ -816,7 +902,9 @@ export function migrateDatabase(database: PlannerDatabase, safety: MigrationSafe
     }
     if (from < 10) {
       const before = v9MaintenanceSnapshot(database);
-      preserveBomItemTriggersDuringRebuild(database, () => database.exec(schemaVersionTen));
+      // Reproduce v10's intentional parent-drop cascade while FK enforcement is suspended.
+      preserveBomItemTriggersDuringRebuild(database, () => database.exec(schemaVersionTen.replace(
+        'DROP TABLE bom_items;', 'DROP TABLE bom_items; DELETE FROM bom_item_assets; DELETE FROM bom_item_qr_codes;')));
       restoreAutoincrementHighWater(database, 'bom_items', before.bomItemsSequence);
       database.prepare('insert into schema_migrations (version, applied_at) values (10, ?)').run(new Date().toISOString());
       validateMaintenanceMigration(database, before);
@@ -862,6 +950,156 @@ export function migrateDatabase(database: PlannerDatabase, safety: MigrationSafe
         throw new Error('回收站升级校验失败，数据库未升级');
       }
     }
+    if (from < 16) {
+      if (!(database.pragma('table_info(bom_item_assets)') as {name:string}[]).some(c=>c.name==='deleted_at')) database.exec('alter table bom_item_assets add column deleted_at text');
+      const tables = (database.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'schema_migrations' order by name").all() as {name:string}[]).map(row=>row.name);
+      const before = {tables, rows:Object.fromEntries(tables.map(table=>[table,database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all()]))};
+      applyAppearanceVersionSchema(database);
+      database.prepare('insert into schema_migrations(version,applied_at) values(16,?)').run(new Date().toISOString());
+      // Check every original field, including QR URLs, occupancy codes and frozen outbound JSON.
+      for (const table of before.tables) {
+        const columns = Object.keys((before.rows[table][0] ?? {}) as object);
+        if (columns.length) {
+          const rows = database.prepare(`select ${columns.map(quoteIdentifier).join(',')} from ${quoteIdentifier(table)} order by rowid`).all();
+          if (JSON.stringify(rows) !== JSON.stringify(before.rows[table])) throw new Error('外观迁移历史内容校验失败');
+        } else if (countRows(database, table) !== 0) throw new Error('外观迁移历史行数校验失败');
+      }
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('外观迁移关联校验失败');
+      database.pragma('defer_foreign_keys = OFF');
+    }
+    if (from < 17) {
+      const tables = (database.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'schema_migrations' order by name").all() as {name:string}[]).map(row=>row.name);
+      const before = {tables,rows:Object.fromEntries(tables.map(table=>[table,database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all()]))};
+      const registryObjects=database.prepare("select name,type,sql from sqlite_master where tbl_name='pdf_file_decisions' and type in ('index','trigger') and sql is not null order by type,name").all() as {name:string;type:string;sql:string}[];
+      const registrySequence=(database.prepare("select seq from sqlite_sequence where name='pdf_file_decisions'").get() as {seq:number}|undefined)?.seq;
+      database.exec(schemaVersionSeventeen);
+      for(const object of registryObjects)database.exec(object.sql);
+      if(registrySequence!==undefined)restoreAutoincrementHighWater(database,'pdf_file_decisions',registrySequence);
+      database.prepare('insert into schema_migrations(version,applied_at) values(17,?)').run(new Date().toISOString());
+      for (const table of before.tables) {
+        const rows=database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all();
+        if (JSON.stringify(rows)!==JSON.stringify(before.rows[table])) throw new Error('外发V2迁移历史内容校验失败');
+      }
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('外发升级关联校验失败');
+    }
+    if (from < 18) {
+      const protectedTables=(database.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'schema_migrations' order by name").all() as Array<{name:string}>).map(row=>row.name);
+      const protectedRows=Object.fromEntries(protectedTables.map(table=>[table,database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all()]));
+      // Product attribution is independent of legacy managed appearance versions.
+      // Rebuild only this constraint; retain every binding value, audit and custom schema object.
+      const tableSql = (database.prepare("select sql from sqlite_master where type='table' and name='drawing_appearance_bindings'").get() as {sql:string}).sql;
+      const rows = database.prepare('select * from drawing_appearance_bindings order by rowid').all() as Array<Record<string,unknown>>;
+      const objects = database.prepare("select sql from sqlite_master where tbl_name='drawing_appearance_bindings' and type in ('index','trigger') and sql is not null order by type,name").all() as Array<{sql:string}>;
+      const nullableSql = tableSql.replace(/appearance_version_id\s+INTEGER\s+NOT\s+NULL/i, 'appearance_version_id INTEGER');
+      if (nullableSql === tableSql) throw new Error('产品关联兼容升级未找到预期约束');
+      database.exec('drop table drawing_appearance_bindings');
+      database.exec(nullableSql);
+      for (const row of rows) {
+        const columns=Object.keys(row);
+        database.prepare(`insert into drawing_appearance_bindings(${columns.map(quoteIdentifier).join(',')}) values(${columns.map(()=>'?').join(',')})`).run(...Object.values(row) as Array<string|number|null>);
+      }
+      for (const object of objects) database.exec(object.sql);
+      if (JSON.stringify(database.prepare('select * from drawing_appearance_bindings order by rowid').all())!==JSON.stringify(rows)) throw new Error('产品关联兼容迁移历史内容校验失败');
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('产品关联兼容迁移引用校验失败');
+      database.prepare('insert into schema_migrations(version,applied_at) values(18,?)').run(new Date().toISOString());
+      for(const table of protectedTables)if(JSON.stringify(database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all())!==JSON.stringify(protectedRows[table]))throw new Error('产品关联兼容迁移历史内容校验失败');
+    }
+    if (from < 19) {
+      const tables = (database.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'schema_migrations' order by name").all() as {name:string}[]).map(row=>row.name);
+      const before = Object.fromEntries(tables.map(table=>[table,database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all()]));
+      const originalSql=(database.prepare("select sql from sqlite_master where type='table' and name='products'").get() as {sql:string}).sql;
+      const sql=originalSql.replace(/,\s*UNIQUE\s*\(\s*brand_id\s*,\s*model\s*\)/i,'');
+      if(sql===originalSql)throw new Error('产品身份迁移未找到预期型号约束');
+      const objects=database.prepare("select sql from sqlite_master where tbl_name='products' and type in ('index','trigger') and sql is not null and name<>'products_sku_unique' order by type,name").all() as {sql:string}[];
+      const sequence=(database.prepare("select seq from sqlite_sequence where name='products'").get() as {seq:number}|undefined)?.seq;
+      database.exec('drop table products');
+      database.exec(sql);
+      for(const row of before.products as Record<string,string|number|null>[]) {
+        const columns=Object.keys(row);
+        database.prepare(`insert into products(${columns.map(quoteIdentifier).join(',')}) values(${columns.map(()=>'?').join(',')})`).run(...Object.values(row));
+      }
+      for(const object of objects)database.exec(object.sql);
+      if(sequence!==undefined)restoreAutoincrementHighWater(database,'products',sequence);
+      database.exec(schemaVersionNineteen);
+      database.prepare('insert into schema_migrations(version,applied_at) values(19,?)').run(new Date().toISOString());
+      for(const table of tables)if(JSON.stringify(database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all())!==JSON.stringify(before[table]))throw new Error('产品身份迁移历史内容校验失败');
+      if((database.pragma('foreign_key_check') as unknown[]).length)throw new Error('产品身份迁移引用校验失败');
+    }
+    if (from < 20) {
+      const tables = (database.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'schema_migrations' order by name").all() as {name:string}[]).map(row=>row.name);
+      const before = tables.map(table=>database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all());
+      database.exec(schemaVersionTwenty);
+      database.prepare('insert into schema_migrations(version,applied_at) values(20,?)').run(new Date().toISOString());
+      if (tables.some((table,index)=>JSON.stringify(database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all())!==JSON.stringify(before[index]))) {
+        throw new Error('图号状态迁移历史内容校验失败');
+      }
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('图号状态迁移引用校验失败');
+    }
+    // Old v22 builds may lack these compatibility additions. Keep them in the same upgrade transaction.
+    if (from >= 22) {
+      ensureBatchPathIndex(database);
+      if (!(database.pragma('table_info(bom_item_assets)') as Array<{ name: string }>).some(column => column.name === 'deleted_at')) {
+        database.exec('alter table bom_item_assets add column deleted_at text');
+      }
+    }
+    for (const [version, sql] of [[21, schemaVersionTwentyOne], [22, schemaVersionTwentyTwo], [23, schemaVersionTwentyThree], [24, schemaVersionTwentyFour], [25, schemaVersionTwentyFive]] as const) {
+      if (from >= version) continue;
+      const tables = (database.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'schema_migrations' order by name").all() as {name:string}[]).map(row=>row.name);
+      const before = tables.map(table=>({ columns:(database.pragma(`table_info(${quoteIdentifier(table)})`) as {name:string}[]).map(column=>column.name), rows:database.prepare(`select * from ${quoteIdentifier(table)} order by rowid`).all() }));
+      database.exec(sql);
+      database.prepare('insert into schema_migrations(version,applied_at) values(?,?)').run(version,new Date().toISOString());
+      for (const [index, table] of tables.entries()) {
+        const rows=database.prepare(`select ${before[index].columns.map(quoteIdentifier).join(',')} from ${quoteIdentifier(table)} order by rowid`).all();
+        if (JSON.stringify(rows)!==JSON.stringify(before[index].rows)) throw new Error('V5迁移历史内容校验失败');
+      }
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('V5迁移引用校验失败');
+    }
+    if (from < 26) {
+      const tables=(database.prepare("select name from sqlite_master where type='table' and name not like 'sqlite_%' and name<>'schema_migrations' order by name").all() as {name:string}[]).map(row=>row.name);
+      const before=Object.fromEntries(tables.map(table=>[table,tableContentDigest(database,table)]));
+      for(const table of ['packaging_project_configs','packaging_task_items']) {
+        const sql=(database.prepare("select sql from sqlite_master where type='table' and name=?").get(table) as {sql:string}).sql;
+        const changed=sql.replace("CHECK(mode IN ('ait','manual','none'))", "CHECK(mode IN ('ait','manual','none','existing'))");
+        if(changed===sql)throw new Error('项目生成方式迁移未找到预期约束');
+        const objects=database.prepare("select sql from sqlite_master where tbl_name=? and type in ('index','trigger') and sql is not null order by type,name").all(table) as {sql:string}[];
+        const sequence=(database.prepare('select seq from sqlite_sequence where name=?').get(table) as {seq:number}|undefined)?.seq;
+        const copy=quoteIdentifier(`v26_copy_${table}`);
+        const columns=(database.pragma(`table_info(${quoteIdentifier(table)})`) as {name:string}[]).map(column=>quoteIdentifier(column.name)).join(',');
+        database.exec(`create temp table ${copy} as select ${columns} from ${quoteIdentifier(table)} order by rowid`);
+        database.exec(`drop table ${quoteIdentifier(table)}`);database.exec(changed);
+        database.exec(`insert into ${quoteIdentifier(table)}(${columns}) select ${columns} from temp.${copy} order by rowid; drop table temp.${copy}`);
+        for(const object of objects)database.exec(object.sql);
+        if(sequence!==undefined)restoreAutoincrementHighWater(database,table,sequence);
+      }
+      database.prepare('insert into schema_migrations(version,applied_at) values(26,?)').run(new Date().toISOString());
+      for(const table of tables)if(tableContentDigest(database,table)!==before[table])throw new Error('项目生成方式迁移历史内容校验失败');
+      if((database.pragma('foreign_key_check') as unknown[]).length)throw new Error('项目生成方式迁移引用校验失败');
+    }
+    if (from < 27) {
+      database.exec(`create table product_catalog_order (
+        id integer primary key check(id=1),
+        payload text not null check(json_valid(payload))
+      )`);
+      const groups = new Map<string, number[]>();
+      const rows = database.prepare(`select product.id, product.product_category as category
+        from products product join dictionary_items brand on brand.id=product.brand_id
+        where product.deleted_at is null order by brand.name, product.model, product.id`).all() as {id:number;category:string}[];
+      for (const {id, category} of rows) {
+        const group = groups.get(category) ?? [];
+        group.push(id);
+        groups.set(category, group);
+      }
+      if (groups.size) database.prepare('insert into product_catalog_order values(1, ?)').run(JSON.stringify({
+        categories:[...groups.keys()], products:Object.fromEntries(groups),
+      }));
+      database.prepare('insert into schema_migrations values(27, ?)').run(new Date().toISOString());
+    }
+    if (from < 28) {
+      database.exec(drawingLifecycleSchema);
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('图号生命周期迁移引用校验失败');
+      database.prepare('insert into schema_migrations values(28, ?)').run(new Date().toISOString());
+    }
   })();
-  return { from, to: 15 };
+  } finally { database.pragma(`foreign_keys = ${foreignKeys ? 'ON' : 'OFF'}`); }
+  return { from, to: CURRENT_SCHEMA_VERSION };
 }

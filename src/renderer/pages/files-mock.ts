@@ -1,4 +1,5 @@
-import type { PlannerApi, PdfFileView, MaterialBatchView, ProductView, LocalTaskView, PdfScanSummaryView } from '../data/client';
+import type { PlannerApi, PdfFileView, MaterialBatchView, ProductView, LocalTaskView, PdfScanSummaryView, FileScanRunView } from '../data/client';
+import { scanRunFromSummary } from '../data/query-cache';
 
 export const filesScenarios = { normal: '大量文件 / 多批次', long: '超长文件名与路径', anomalies: '缺失 / 匹配异常', empty: '无数据', 'no-results': '无搜索结果', loading: '加载中', error: '加载失败', 'scan-error': '扫描失败' } as const;
 export type FilesScenario = keyof typeof filesScenarios;
@@ -31,21 +32,41 @@ export function createFilesMockApi(scenario: FilesScenario): PlannerApi {
   let qrCount = 12;
   let scanCount = 1;
   let task: LocalTaskView | null = null;
+  let latestScan: FileScanRunView | null = null;
   const counts = () => ({ pdfFiles: rows.length, qrCodeFiles: qrCount, materialBatches: batches.length, scanChanges: scanCount ? 3 : 0, scanRuns: scanCount });
+  const filterRows = (filters: Record<string, any>) => {
+      const keyword = String(filters.keyword ?? '').trim().toLowerCase();
+    return scenario === 'no-results' ? [] : rows.filter(row => {
+      const fields = filters.keywordIn === 'file-name-or-code'
+        ? [row.fileName, row.fullCode, row.historicalFullCode]
+        : [row.fileName, row.relativePath, row.fullCode ?? row.historicalFullCode];
+      return (!keyword || fields.some(value => value?.toLowerCase().includes(keyword)))
+        && (!filters.productId || row.productId === filters.productId) && (!filters.materialBatchId || row.materialBatchId === filters.materialBatchId)
+        && (!filters.productCategory || row.productCategory === filters.productCategory)
+        && (filters.unassociatedProduct !== 'true' || row.productId === null)
+        && (!filters.matchStatus || row.matchStatus === filters.matchStatus) && (!filters.conversionType || row.conversionType === filters.conversionType)
+        && ((filters.presence ?? 'present') === 'all' || row.isPresent === ((filters.presence ?? 'present') === 'present'));
+    });
+  };
   const methods: Record<string, (...args: any[]) => Promise<unknown>> = {
     getWorkspaceSettings: async () => ({ workspaceRoot: root, configured: true, available: true }),
     updateWorkspaceSettings: async (value: string) => { root = value; return { workspaceRoot: root, configured: true, available: true }; },
     listProducts: async () => clone([product]),
     listMaterialBatches: async () => clone(batches.map(batch => ({ ...batch, fileCount: rows.filter(row => row.materialBatchId === batch.id).length }))),
+    getPdfFileNavigation: async (filters: Record<string, any> = {}) => {
+      if (scenario === 'error') throw new Error('Mock：导航统计加载失败');
+      const filtered = filterRows({ keyword: filters.keyword, matchStatus: filters.matchStatus, conversionType: filters.conversionType, presence: filters.presence });
+      const associated = filtered.filter(row => row.productId === product.id);
+      return {total:filtered.length,unassociatedProducts:filtered.filter(row => row.productId === null).length,
+        categories:associated.length ? [{name:product.productCategory,count:associated.length}] : [],
+        products:associated.length ? [{productId:product.id,count:associated.length}] : [],
+        batches:batches.flatMap(batch => [product.id,null].map(productId => ({materialBatchId:batch.id,productId,count:filtered.filter(row => row.materialBatchId === batch.id && row.productId === productId).length})).filter(item => item.count > 0))};
+    },
+    getDrawingNavigation: async () => ({batches:[]}),
     searchPdfFiles: async (filters: Record<string, any> = {}) => {
       if (scenario === 'loading') return new Promise(() => {});
       if (scenario === 'error') throw new Error('Mock：PDF 文件加载失败，切换场景可重试。');
-      // Mirror the real keyword scope, including its known historical-code TODO.
-      const keyword = String(filters.keyword ?? '').trim().toLowerCase();
-      const filtered = scenario === 'no-results' ? [] : rows.filter(row => (!keyword || [row.fileName, row.relativePath, row.drawingId ? row.fullCode : ''].some(value => value?.toLowerCase().includes(keyword)))
-        && (!filters.productId || row.productId === filters.productId) && (!filters.materialBatchId || row.materialBatchId === filters.materialBatchId)
-        && (!filters.matchStatus || row.matchStatus === filters.matchStatus) && (!filters.conversionType || row.conversionType === filters.conversionType)
-        && ((filters.presence ?? 'present') === 'all' || row.isPresent === ((filters.presence ?? 'present') === 'present')));
+      const filtered = filterRows(filters);
       const page = filters.page ?? 1; const pageSize = filters.pageSize ?? 50;
       return clone({ items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize });
     },
@@ -57,14 +78,16 @@ export function createFilesMockApi(scenario: FilesScenario): PlannerApi {
       task.status = 'completed'; task.progress.processed = rows.length; scanCount++;
       const present = rows.filter(row => row.isPresent);
       const summary: PdfScanSummaryView = { total: present.length, currentTotal: present.length + qrCount, matched: present.filter(row => row.matchStatus === 'matched').length, pending: present.filter(row => row.matchStatus === 'pending').length, unmatched: present.filter(row => row.matchStatus === 'unmatched').length, conflict: present.filter(row => row.matchStatus === 'conflict').length, historicalRegistered: 0, source: present.filter(row => row.conversionType === 'source').length, outlined: present.filter(row => row.conversionType === 'outlined').length, missing: rows.filter(row => !row.isPresent).length, scanId: -901, scannedAt: '2026-10-01T09:00:00Z', comparison: { added: 1, missing: 1, moved: 0, changed: 1, unchanged: Math.max(0, present.length + qrCount - 2) } };
+      latestScan = scanRunFromSummary(summary);
       return clone(summary);
     },
+    getLatestFileScan: async () => clone(latestScan),
     listLocalTasks: async () => clone(task ? [task] : []),
     cancelLocalTask: async (id: string) => { if (!task || id !== task.id || task.status !== 'running') throw new Error('Mock：没有可取消的内存任务'); task.cancelRequested = true; return clone(task); },
     getFileScanChanges: async () => ({ scan: { id: -901, completedAt: '2026-10-01T09:00:00Z', currentTotal: rows.filter(row => row.isPresent).length + qrCount, added: 1, missing: 1, moved: 0, changed: 1, unchanged: Math.max(0, rows.filter(row => row.isPresent).length + qrCount - 2) }, changes: { added: [{ id: -1, type: 'added', indexKind: 'qr', fileName: '二维码-预览.png', relativePath: 'MOCK_ONLY/二维码-预览.png', previousRelativePath: null, fullCode: null }], missing: [{ id: -2, type: 'missing', indexKind: 'pdf', fileName: '旧文件-预览.pdf', relativePath: 'MOCK_ONLY/旧文件-预览.pdf', previousRelativePath: null, fullCode: null }], changed: [{ id: -3, type: 'changed', indexKind: 'pdf', fileName: '修改文件-预览.pdf', relativePath: 'MOCK_ONLY/修改文件-预览.pdf', previousRelativePath: null, fullCode: null }] } }),
     getFileIndexClearPreview: async () => ({ workspaceRoot: root, counts: counts() }),
     cleanupPdfFiles: async (ids: number[]) => { if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !rows.some(row => row.id === id && !row.isPresent))) throw new Error('Mock：只能清理已缺失的内存索引'); rows = rows.filter(row => !ids.includes(row.id)); return { cleaned: ids.length }; },
-    clearFileIndex: async (confirmation: string) => { if (confirmation !== '清空资料库索引') throw new Error('Mock：确认短语不正确'); const result = counts(); rows = []; batches = []; qrCount = 0; scanCount = 0; return result; },
+    clearFileIndex: async (confirmation: string) => { if (confirmation !== '清空资料库索引') throw new Error('Mock：确认短语不正确'); const result = counts(); rows = []; batches = []; qrCount = 0; scanCount = 0; latestScan = null; return result; },
   };
-  return new Proxy(Object.create(null), { get: (_, name) => methods[String(name)] ?? (async () => { throw new Error(`Mock 已隔离：${String(name)} 未启用，不会调用真实服务。`); }) }) as PlannerApi;
+  return new Proxy(Object.create(null), { get: (_, name) => ['previewPdfManagement','applyPdfManagement','renameMaterialBatch','diagnoseMaterialBatches'].includes(String(name)) ? undefined : methods[String(name)] ?? (async () => { throw new Error(`Mock 已隔离：${String(name)} 未启用，不会调用真实服务。`); }) }) as PlannerApi;
 }

@@ -1,0 +1,69 @@
+.packaging-catalog .pkg-editor{padding:14px;background:#fff}
+.packaging-catalog .pkg-editor>fieldset>*{margin-bottom:12px}
+.packaging-catalog .pkg-fields{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
+.packaging-catalog .pkg-field-row{display:grid;grid-template-columns:minmax(180px,2fr) minmax(150px,1fr) auto auto;gap:10px;align-items:end}
+.packaging-catalog .pkg-field-row:has(label:nth-of-type(4)){grid-template-columns:minmax(120px,1fr) minmax(170px,1.4fr) minmax(100px,1fr) minmax(100px,1fr) auto}
+.packaging-catalog .pkg-field-row .pkg-check{height:36px}
+.packaging-catalog .pkg-editor button,.packaging-catalog .pkg-filters button{min-height:36px}
+.packaging-catalog .pkg-file-inspection{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.packaging-catalog .pkg-file-inspection>label{flex:1;min-width:200px}
+.packaging-catalog .pkg-file-inspection button{flex:0 0 auto}
+.packaging-catalog .pkg-fonts{margin-top:12px;max-width:680px}
+.packaging-catalog .pkg-editor h4{margin:14px 0 8px;font-size:14px}
+.packaging-catalog .pkg-project-settings{max-width:960px;margin-top:0}
+.packaging-catalog .pkg-actions{margin-bottom:0}
+.packaging-catalog .pkg-empty{background:none;padding:16px 0}
+@media(max-width:800px){.packaging-catalog .pkg-field-row,.packaging-catalog .pkg-field-row:has(label:nth-of-type(4)){grid-template-columns:repeat(2,minmax(0,1fr))}.packaging-catalog .pkg-field-row>button{justify-self:start}}
+@media(max-width:480px){.packaging-catalog .pkg-fields,.packaging-catalog .pkg-field-row,.packaging-catalog .pkg-field-row:has(label:nth-of-type(4)){grid-template-columns:1fr}}
+
+.pkg-template-overlay{position:fixed;inset:0;z-index:1200;display:flex;justify-content:flex-end}
+.pkg-template-overlay>.module-backdrop{z-index:0;position:absolute;inset:0;background:rgba(24,32,45,.22)}
+.pkg-template-drawer{z-index:1;position:relative;width:min(880px,100vw);height:100dvh;display:flex;flex-direction:column;background:#fff;box-shadow:-12px 0 32px #20293820;min-width:0}
+.pkg-template-drawer .pkg-drawer-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 24px;border-bottom:1px solid var(--line)}
+.pkg-drawer-heading h2{margin:0;font-size:20px}.pkg-drawer-heading span{display:block;margin-top:4px;color:var(--ws-muted)}
+.pkg-template-drawer .pkg-editor{overflow:auto;flex:1;min-height:0;margin:0;border:0;border-radius:0;padding:20px 24px}
+.pkg-template-drawer .pkg-actions{position:sticky;bottom:-20px;background:#fff;border-top:1px solid var(--line);padding:14px 0;margin-top:20px}
+@media(max-width:640px){.pkg-template-drawer{width:100vw}.pkg-template-drawer .pkg-editor,.pkg-template-drawer .pkg-drawer-heading{padding:16px}.pkg-template-drawer .pkg-actions{bottom:-16px}}
+
+.packaging-catalog .pkg-tabs{gap:14px;padding-bottom:0}
+.packaging-catalog .pkg-tabs button{background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;padding:9px 10px;margin-bottom:-1px}
+.packaging-catalog .pkg-tabs [aria-selected=true]{background:transparent;border-bottom-color:#2b647f;color:#245770;font-weight:650}
+.pkg-catalog-status{display:flex;align-items:center;gap:10px;margin:4px 0 10px;color:var(--pkg-text)}
+.pkg-illustrator-badge{display:inline-block;padding:4px 9px;border:1px solid var(--pkg-line);border-radius:12px;font-size:12px}
+.pkg-illustrator-badge[data-verified=true]{background:#e8efe9;color:#3c6646}
+.pkg-config-summary{max-width:960px;margin:0 0 16px;border:1px solid var(--pkg-line);background:var(--pkg-soft);padding:14px;border-radius:5px}
+.pkg-config-summary h3{margin:0 0 10px;font-size:15px}
+.pkg-config-summary dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:0}
+.pkg-config-summary dt{font-size:12px;color:var(--pkg-text)}
+.pkg-config-summary dd{margin:4px 0 0;overflow-wrap:anywhere}
+.pkg-config-summary p:last-child{margin-bottom:0}
+
+.pkg-template-overlay[hidden]{display:none}
+.pkg-template-drawer .pkg-drawer-heading{flex:none}
+.pkg-template-drawer .pkg-drawer-heading>div{min-width:0;overflow-wrap:anywhere}
+.pkg-template-drawer .pkg-editor{display:flex;flex-direction:column;overflow:hidden;padding:0}
+.pkg-template-drawer .pkg-editor>.pkg-drawer-content{flex:1;min-height:0;overflow-y:auto;padding:16px 24px}
+.pkg-template-drawer .pkg-editor>.pkg-drawer-content>.pkg-editor-section{border-bottom:1px solid var(--pkg-line);padding:0 0 16px;margin:0 0 14px}
+.pkg-template-drawer .pkg-editor>.pkg-drawer-content>.pkg-editor-section:last-child{border:0;margin:0}
+.pkg-template-drawer .pkg-editor-section h4{margin:0 0 10px}
+.pkg-template-drawer .pkg-template-identity{grid-template-columns:minmax(0,7fr) minmax(0,3fr);margin-bottom:10px}
+.pkg-template-drawer .pkg-actions{position:static;flex:none;padding:12px 24px;margin:0}
+.pkg-template-drawer .pkg-file-inspection{border:1px dashed #aebdca;border-radius:6px;background:var(--pkg-soft);padding:12px;align-items:center}
+.pkg-template-drawer .pkg-file-inspection>div{flex:1;min-width:min(100%,205px);overflow-wrap:anywhere}
+.pkg-template-drawer .pkg-editor-section .pkg-checks{margin:0 0 10px}
+.pkg-template-drawer .product-line-picker{padding:12px;border:1px solid var(--pkg-line)}
+.pkg-template-drawer .product-line-picker-group{padding:0}
+.pkg-template-drawer .product-line-picker-option{flex-direction:row}
+.pkg-template-drawer .pkg-read-review{background:var(--pkg-soft);border:1px solid var(--pkg-line);border-radius:5px;padding:10px;overflow-wrap:anywhere}
+.pkg-template-drawer .pkg-read-review p{margin:5px 0}
+.pkg-template-drawer .pkg-read-review button+button{margin-left:8px}
+.pkg-template-drawer .pkg-font-tags{display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0}
+.pkg-template-drawer .pkg-font-tags li{border-radius:10px;padding:2px 8px;background:var(--pkg-soft);border:1px solid var(--pkg-line);overflow-wrap:anywhere}
+.pkg-template-drawer .pkg-font-tags small{display:inline}
+.pkg-template-drawer .pkg-font-tags li[data-font-status=installed] small{color:#3c6646}
+.pkg-template-drawer .pkg-font-tags li[data-font-status=missing] small{color:#a13939}
+@media(max-width:640px){
+  .pkg-template-drawer .pkg-editor>.pkg-drawer-content,
+  .pkg-template-drawer .pkg-actions{padding-left:16px;padding-right:16px}
+}
+@media(max-width:480px){.pkg-template-drawer .pkg-template-identity{grid-template-columns:1fr}}

@@ -19,13 +19,13 @@ it('isolates BOM preview from every real API, including initial reads', async ()
   fireEvent.click(screen.getByRole('button', { name: '查询 BOM' }));
   fireEvent.click(await screen.findByRole('button', { name: '查看 BOM -201' }));
   expect(await screen.findByLabelText('所选 BOM 记录')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '更多 BOM -201' }));
   expect(screen.getByRole('button', { name: '删除 BOM -201' })).toBeDisabled();
   const desktop = vi.fn(); window.plannerDesktop = { showBomAssetInFolder: desktop } as never;
-  const locations = screen.getAllByRole('button', { name: '打开附件位置 说明书-图片.png' });
-  for (const location of locations) { expect(location).toBeDisabled(); fireEvent.click(location); }
+  expect(screen.queryByRole('button', { name: '打开附件位置 说明书-图片.png' })).toBeNull();
   fireEvent.change(screen.getByLabelText('输入型号确认删除整个 BOM'), { target: { value: 'MOCK-T40' } });
   expect(screen.getByRole('button', { name: '删除整个型号 BOM' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: '检查旧附件归档', hidden: true })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '检查旧附件归档', hidden: true })).toBeNull();
   expect(desktop).not.toHaveBeenCalled();
   expect(access).not.toHaveBeenCalled();
 });
@@ -65,7 +65,7 @@ it('retains old-record editing and distinguishes historical drawing references',
   fireEvent.click(screen.getByRole('button', { name: '查询 BOM' }));
   fireEvent.click(await screen.findByRole('button', { name: '查看 BOM -202' }));
   expect(await screen.findByText('02.0209.010.0501002')).toBeVisible();
-  expect(screen.queryByRole('button', { name: '复制图号 02.0209.010.0501002' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '复制图号 02.0209.010.0501002' })).toBeVisible();
   expect(screen.queryByText('历史图号 · 已停用')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '编辑 BOM -202' }));
   expect(await screen.findByLabelText('第 2 行图号')).toHaveValue('historical:-602');
@@ -77,14 +77,15 @@ it('shows field-specific blockers without requiring optional material or batch f
   render(<BomPage api={{} as never} />);
   await screen.findByLabelText('第 1 行图号');
   fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
-  expect(screen.getByText('暂不能保存')).toBeInTheDocument();
-  expect(screen.getAllByText('项目 9 · 图号：请选择')).toHaveLength(2);
+  expect(screen.queryByText('请选择主类别')).not.toBeInTheDocument();
+  fireEvent.blur(screen.getByLabelText('第 9 行主类别'));
+  expect(screen.getByLabelText('第 9 行主类别')).toHaveAttribute('aria-invalid','true');
   fireEvent.change(screen.getByLabelText('第 9 行主类别'), { target: { value: '-10' } });
   fireEvent.change(screen.getByLabelText('第 9 行项目明细'), { target: { value: '-28' } });
   expect(await screen.findByText('没有符合条件的图号。')).toBeInTheDocument();
 });
 it.each([
-  ['unselected', '请选择产品型号，查看或维护 BOM。'], ['empty', '尚未建立 BOM'], ['error', 'Mock：BOM 加载失败，可切换场景重试。'], ['loading', '正在加载 BOM…'],
+  ['unselected', '请选择产品型号'], ['empty', '尚无当前 BOM'], ['error', 'Mock：BOM 加载失败，可切换场景重试。'], ['loading', '正在加载 BOM…'],
 ])('renders %s safely', async (scenario, text) => {
   window.history.replaceState(null, '', `/?mock=bom&bom-scenario=${scenario}`);
   render(<BomPage api={{} as never} />);
@@ -99,10 +100,19 @@ it('covers both attachment roles, missing roles, inheritance and preview failure
   expect(record?.items[4].assets[0].inherited).toBe(true);
   window.history.replaceState(null, '', '/?mock=bom');
   render(<BomAssetPreview assetId={-409} name="失败样例" />);
-  expect(screen.getByText(/预览失败/)).toBeInTheDocument();
+  expect(screen.getByText(/无法预览/)).toBeInTheDocument();
 });
 it('never requests the real attachment preview endpoint in Mock', () => {
   window.history.replaceState(null, '', '/?mock=bom');
   const { container } = render(<BomAssetPreview assetId={31} name="碰撞 ID" />);
   expect(container.querySelector('img')?.getAttribute('src') ?? '').not.toContain('/api/');
+});
+it('leaves unsupported optional appearance APIs absent while keeping unknown writes isolated', async () => {
+  const api = createBomMockApi('normal');
+  expect(api.listAppearanceVersions).toBeUndefined();
+  expect(api.getAppearanceBom).toBeUndefined();
+  expect(api.queryAppearanceBoms).toBeUndefined();
+  expect(api.listAppearanceBomCandidates).toBeUndefined();
+  expect(api.listAppearanceBomQrCandidates).toBeUndefined();
+  await expect(api.saveBomVersion({} as never)).rejects.toThrow('Mock 已隔离');
 });

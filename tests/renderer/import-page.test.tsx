@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ImportPage } from '../../src/renderer/pages/ImportPage';
@@ -20,10 +20,16 @@ describe('ImportPage', () => {
     render(<ImportPage api={api as never} />);
 
     const file = new File(['xlsx'], '图号规划.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    fireEvent.change(screen.getByLabelText('选择 Excel 文件'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('选择图号字典 Excel'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: '开始检查' }));
 
     expect(await screen.findByText('发现 1 个问题')).toBeVisible();
+    const issues=screen.getByRole('table',{name:'迁移问题工作表'});
+    fireEvent.keyDown(within(issues).getByRole('columnheader',{name:'数据摘要'}),{altKey:true,key:'ArrowLeft'});
+    expect(issues.querySelectorAll('thead th')[1]).toHaveAttribute('data-column-key','summary');
+    expect(issues.querySelectorAll('tbody td')[1]).toHaveTextContent('0209');
+    fireEvent.click(within(issues).getByRole('button',{name:'查看原因'}));
+    expect(within(issues).getByText('同一字典范围内存在重复编码')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /导入候选/ }));
     expect(screen.getAllByText('0209')).toHaveLength(1);
     expect(screen.getByText('SAMKYO')).toBeVisible();
@@ -43,7 +49,7 @@ describe('ImportPage', () => {
     render(<ImportPage api={api as never} />);
 
     const file = new File(['xlsx'], '图号规划.xlsx');
-    fireEvent.change(screen.getByLabelText('选择 Excel 文件'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('选择图号字典 Excel'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: '开始检查' }));
 
     expect(await screen.findByText('可导入 2 条')).toBeVisible();
@@ -78,7 +84,7 @@ describe('ImportPage', () => {
     render(<ImportPage api={api as never} />);
 
     const file = new File(['xlsx'], '图号规划.xlsx');
-    fireEvent.change(screen.getByLabelText('选择 Excel 文件'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('选择图号字典 Excel'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: '开始检查' }));
     expect(await screen.findByText('可导入 2 条')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /导入候选/ }));
@@ -110,7 +116,7 @@ describe('ImportPage', () => {
     render(<ImportPage api={api as never} />);
 
     const file = new File(['xlsx'], '图号规划.xlsx');
-    fireEvent.change(screen.getByLabelText('选择 Excel 文件'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('选择图号字典 Excel'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: '开始检查' }));
     expect(await screen.findByText('可导入 1 条')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /导入候选/ }));
@@ -138,7 +144,7 @@ describe('ImportPage', () => {
     render(<ImportPage api={api as never} />);
 
     const file = new File(['xlsx'], '图号规划.xlsx');
-    fireEvent.change(screen.getByLabelText('选择 Excel 文件'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('选择图号字典 Excel'), { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: '开始检查' }));
     expect(await screen.findByText('可导入 2 条')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /导入候选/ }));

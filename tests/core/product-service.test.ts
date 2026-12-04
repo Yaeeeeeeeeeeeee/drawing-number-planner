@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { DictionaryService } from '../../src/core/dictionaries/dictionary-service';
+import { QrRepository } from '../../src/core/qr/qr-repository';
 import { ProductService } from '../../src/core/products/product-service';
 import { ProductRepository } from '../../src/core/products/product-repository';
 import { OccupiedNumberRepository } from '../../src/core/planning/occupied-number-repository';
@@ -55,20 +56,18 @@ describe('ProductService', () => {
       .toThrowError(expect.objectContaining({ code: 'INVALID_SKU' }));
   });
 
-  it('enforces case-insensitive sku uniqueness', () => {
+  it('allows case-insensitive duplicate sku', () => {
     const first = validReferences();
     products.create({ ...first, sku: 'SKDZU070JP', model: 'ZU70SD', productCategory: '03.冰柜' } as never);
     const second = validReferences('B');
-    expect(() => products.create({ ...second, sku: 'skdzu070jp', model: 'ZU71', productCategory: '03.冰柜' } as never))
-      .toThrowError(expect.objectContaining({ code: 'DUPLICATE_SKU' }));
+    expect(products.create({ ...second, sku: 'skdzu070jp', model: 'ZU71', productCategory: '03.冰柜' }).sku).toBe('skdzu070jp');
   });
 
-  it('enforces model uniqueness within a brand', () => {
+  it('allows duplicate model within a brand', () => {
     const first = validReferences();
     products.create({ ...first, sku: 'SKU-1', model: 'ZC220', productCategory: '冰柜' });
 
-    expect(() => products.create({ ...first, sku: 'SKU-2', model: 'ZC220', productCategory: '卧式冰柜' }))
-      .toThrowError(expect.objectContaining({ code: 'DUPLICATE_MODEL' }));
+    expect(products.create({ ...first, sku: 'SKU-1', model: 'ZC220', productCategory: '冰柜' }).model).toBe('ZC220');
 
     const second = validReferences('B');
     expect(products.create({ ...second, sku: 'SKU-3', model: 'ZC220', productCategory: '冰柜' }).model).toBe('ZC220');
@@ -108,10 +107,10 @@ describe('ProductService', () => {
     expect(products.list({ status: 'active' }).items.map((item) => item.id)).toContain(product.id);
   });
 
-  it('deletes an unreferenced product and its blank inactive default QR placeholders', () => {
+  it('deletes an unreferenced product without creating virtual QR placeholders', () => {
     const refs = validReferences();
     const product = products.create({ ...refs, sku: 'SKU-DELETE', model: 'ZC220', productCategory: '冰柜' });
-    expect(db.prepare('select count(*) as count from product_qr_codes where product_id = ?').get(product.id)).toEqual({ count: 2 });
+    expect(db.prepare('select count(*) as count from product_qr_codes where product_id = ?').get(product.id)).toEqual({ count: 0 });
 
     expect(products.delete(product.id)).toEqual({ deleted: true });
     expect(products.list({ status: 'all' }).items).toEqual([]);
@@ -121,6 +120,7 @@ describe('ProductService', () => {
   it('deletes v8-migrated English-name default QR placeholders for an unreferenced product', () => {
     const refs = validReferences();
     const product = products.create({ ...refs, sku: 'SKU-V8-QR', model: 'ZC221', productCategory: '冰柜' });
+    new QrRepository(db).ensureForProduct(product.id);
     db.prepare(`update product_qr_codes set name = (
       select purpose.english_name from qr_purposes purpose where purpose.id = product_qr_codes.purpose_id
     ) where product_id = ?`).run(product.id);
@@ -132,6 +132,7 @@ describe('ProductService', () => {
   it('preserves a renamed inactive QR record instead of treating it as a blank default placeholder', () => {
     const refs = validReferences();
     const product = products.create({ ...refs, sku: 'SKU-RENAMED-QR', model: 'ZC220', productCategory: '冰柜' });
+    new QrRepository(db).ensureForProduct(product.id);
     db.prepare(`update product_qr_codes set name = '自定义说明书' where id = (
       select id from product_qr_codes where product_id = ? order by id limit 1
     )`).run(product.id);
@@ -162,6 +163,7 @@ describe('ProductService', () => {
       .run(protectedProduct.id);
     db.prepare(`insert into bom_versions (product_id, version_number, created_at)
       values (?, 1, '2026-08-24')`).run(protectedProduct.id);
+    new QrRepository(db).ensureForProduct(protectedProduct.id);
     db.prepare(`update product_qr_codes set target_url = 'https://example.test/manual' where id = (
       select id from product_qr_codes where product_id = ? order by id limit 1
     )`).run(protectedProduct.id);
@@ -243,7 +245,7 @@ describe('ProductService', () => {
       .toThrowError(expect.objectContaining({ code: 'PRODUCT_REFERENCED' }));
   });
 
-  it('derives deterministic historical product candidates, groups exact tuples and excludes formal SKUs', () => {
+  it('derives deterministic historical product candidates, groups exact tuples without excluding duplicate SKUs', () => {
     const refs = validReferences();
     products.create({ ...refs, sku: 'FORMAL-SKU', model: 'FORMAL', productCategory: '03.冰柜' });
     insertHistorical({ fullCode: '02.0209.010.0401001', sku: 'HISTORY-SKU', model: 'ZC220', productCategory: '03.冰柜' });
@@ -256,6 +258,7 @@ describe('ProductService', () => {
     expect(products.listHistoricalCandidates()).toEqual({ items: [
       { productCategory: '03.冰柜', sku: 'HISTORY-SKU', model: 'ZC220', historicalDrawingCount: 2, ambiguous: true },
       { productCategory: '03.冰柜', sku: 'HISTORY-SKU', model: 'ZC221', historicalDrawingCount: 1, ambiguous: true },
+      { productCategory: '03.冰柜', sku: 'formal-sku', model: 'OTHER', historicalDrawingCount: 1, ambiguous: false },
     ] });
     expect(db.prepare(`select full_code, product_id from historical_drawing_numbers order by full_code`).all()).toEqual(before);
   });
@@ -294,13 +297,13 @@ describe('ProductService', () => {
     expect(db.prepare(`select count(*) as count from products`).get()).toEqual({ count: 0 });
   });
 
-  it('rolls back duplicate-SKU and inactive-dictionary confirmation while preserving permanent occupancy', () => {
+  it('allows explicit duplicate-SKU confirmation and rolls back inactive-dictionary confirmation while preserving permanent occupancy', () => {
     const refs = validReferences();
     insertHistorical({ fullCode: '02.0209.010.0401001', sku: 'HISTORY-SKU', model: 'ZC220', productCategory: '03.冰柜' });
     products.create({ ...refs, sku: 'HISTORY-SKU', model: 'OTHER', productCategory: '03.冰柜' });
-    expect(() => products.confirmHistoricalCandidate({
-      productCategory: '03.冰柜', sku: 'HISTORY-SKU', model: 'ZC220', ...refs,
-    })).toThrowError(expect.objectContaining({ code: 'DUPLICATE_SKU' }));
+    const candidate={productCategory:'03.冰柜',sku:'HISTORY-SKU',model:'ZC220',...refs};
+    expect(products.confirmHistoricalCandidate(candidate).linkedHistoricalCount).toBe(1);
+    expect(()=>products.confirmHistoricalCandidate(candidate)).toThrowError(expect.objectContaining({code:'STALE_HISTORICAL_CANDIDATE'}));
 
     insertHistorical({ fullCode: '02.0209.010.0401002', sku: 'INACTIVE-SKU', model: 'ZC221', productCategory: '03.冰柜' });
     dictionaries.deactivate(refs.defaultAppearanceId);
@@ -313,4 +316,14 @@ describe('ProductService', () => {
       .toEqual({ product_id: null });
     expect(new OccupiedNumberRepository(db).hasFullCode('02.0209.010.0401002')).toBe(true);
   });
+});
+
+it('changes a referenced product default without rewriting historical drawings or appearance versions', () => {
+ const refs=validReferences(), input={...refs,sku:'V4',model:'ZC100',productCategory:'冰柜'};
+ const product=products.create(input);insertHistorical({fullCode:'02.0209.010.0401001',productId:product.id});
+ const before=db.prepare('select * from historical_drawing_numbers').all(), versions=db.prepare('select * from product_appearance_versions').all();
+ const appearance=dictionaries.create({type:'appearance',code:'02',name:'Second'});
+ expect(products.update(product.id,{...input,defaultAppearanceId:appearance.id}).defaultAppearanceId).toBe(appearance.id);
+ expect(db.prepare('select * from historical_drawing_numbers').all()).toEqual(before);
+ expect(db.prepare('select * from product_appearance_versions').all()).toEqual(versions);
 });

@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../src/renderer/App';
 
 const api = new Proxy({}, {
-  get: (_target, key) => key === 'checkServiceHealth'
+  get: (_target, key) => key === 'packaging' ? undefined : key === 'checkServiceHealth'
     ? vi.fn(async () => ({ status: 'ok' }))
     : vi.fn(async () => []),
 }) as any;
@@ -57,7 +57,8 @@ describe('safe recovery surface', () => {
     expect(screen.getByRole('button', { name: '终止当前任务' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '重新加载界面' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '重启本地服务' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: '完整恢复应用' })).toBeEnabled();
+    expect(within(screen.getByRole('region',{name:'数据与数据库恢复'})).getByRole('button', { name: '完整恢复应用' })).toBeEnabled();
+    expect(within(screen.getByRole('region',{name:'界面与服务维护'})).getByRole('button',{name:'重启本地服务'})).toBeEnabled();
   });
 
   it('warns when an active business task makes no progress without automatically terminating it', async () => {
@@ -161,4 +162,10 @@ describe('safe recovery surface', () => {
     expect(relaunchApp).toHaveBeenCalledOnce();
     expect(restartService).not.toHaveBeenCalled();
   });
+});
+
+it('exposes database reselection and reports cancellation without claiming a switch',async()=>{
+ window.plannerDesktop={showFileInFolder:vi.fn(),getRecoveryStatus:vi.fn(async()=>({service:'failed' as const,activeTask:null})),reselectDatabase:vi.fn(async()=>({ok:true,cancelled:true}))};
+ render(<App api={api}/>);fireEvent.click(screen.getByRole('button',{name:'安全恢复'}));fireEvent.click(screen.getByRole('button',{name:'重新选择数据库'}));
+ expect(await screen.findByText('已取消选择，继续使用原数据库')).toBeVisible();
 });

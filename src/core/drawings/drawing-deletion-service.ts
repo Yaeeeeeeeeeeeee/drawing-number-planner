@@ -1,3 +1,4 @@
+import { referencesIdentity } from './drawing-force-release-service.js';
 import type { PlannerDatabase } from '../../db/database.js';
 import { OccupiedNumberRepository } from '../planning/occupied-number-repository.js';
 import { MaterialBatchService } from '../files/material-batch-service.js';
@@ -65,12 +66,14 @@ export class DrawingDeletionService {
       if (!preview.deletable) {
         throw new DrawingDeletionError('DRAWING_DELETE_BLOCKED', preview.blockers.map((item) => item.message).join('；'), preview);
       }
+      if(input.mode==='release'&&!preview.releaseEligible)
+        throw new DrawingDeletionError('DRAWING_DELETE_BLOCKED',preview.releaseBlockers.map(item=>item.message).join('；'),preview);
       const now = new Date().toISOString();
       const event = this.db.prepare(`insert into drawing_deletion_events
         (origin, record_id, full_code, deletion_mode, previous_status, reason, reference_summary_json, deleted_at)
         values (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(row.origin, row.id, row.fullCode, input.mode, row.status, input.reason?.trim() || null,
-          JSON.stringify(preview.references), now);
+          JSON.stringify({...preview.references,protectedReleaseEvidence:preview.releaseBlockers.filter(item=>['protected_history','appearance_usage','lineage'].includes(item.kind)).reduce((count,item)=>count+item.count,0)}), now);
       const table = row.origin === 'planned' ? 'drawing_numbers' : 'historical_drawing_numbers';
       const archiveCode = `__deleted__:${row.origin}:${row.id}:${Number(event.lastInsertRowid)}`;
       this.db.prepare(`update ${table} set full_code = ?, deleted_at = ?, deletion_mode = ?, deleted_full_code = ?,
@@ -86,6 +89,8 @@ export class DrawingDeletionService {
 
   restore(signedId: number) {
     this.db.transaction(() => {
+      if (this.db.prepare('select 1 from drawing_force_releases where origin=? and record_id=?').get(signedId<0?'historical':'planned',Math.abs(signedId)))
+        throw new DrawingDeletionError('DRAWING_RESTORE_CONFLICT', '强制释放的原身份不能恢复，请重新规划图号');
       const row = this.getRow(signedId);
       if (!row) throw new DrawingDeletionError('DRAWING_NOT_FOUND', '图号记录不存在');
       if (!row.deletedAt || !row.deletionMode || !row.previousStatus) {
@@ -150,10 +155,12 @@ export class DrawingDeletionService {
       sum(case when conversion_type = 'outlined' then 1 else 0 end) as outlinedPdf
       from pdf_files where ${referenceColumn} = ?`).get(row.id) as Record<string, number | null>;
     const bom = this.db.prepare(`select
-      sum(case when current.version_id = item.bom_version_id then 1 else 0 end) as currentBom,
-      sum(case when current.version_id is null or current.version_id <> item.bom_version_id then 1 else 0 end) as historicalBom
-      from bom_items item left join bom_current current on current.version_id = item.bom_version_id
-      where item.${referenceColumn} = ? and item.deleted_at is null`).get(row.id) as Record<string, number | null>;
+      sum(case when current.version_id = item.bom_version_id and item.deleted_at is null and version.deleted_at is null then 1 else 0 end) as currentBom,
+      sum(case when (current.version_id is null or current.version_id <> item.bom_version_id) and item.deleted_at is null and version.deleted_at is null then 1 else 0 end) as historicalBom,
+      sum(case when item.deleted_at is not null or version.deleted_at is not null then 1 else 0 end) as deletedBom
+      from bom_items item join bom_versions version on version.id=item.bom_version_id left join bom_current current on current.version_id = item.bom_version_id
+      where item.${referenceColumn} = ?`).get(row.id) as Record<string, number | null>;
+    const bomSnapshots=(this.db.prepare('select before_snapshot_json,after_snapshot_json from bom_revision_snapshots').all() as Array<{before_snapshot_json:string;after_snapshot_json:string}>).filter(snapshot=>[snapshot.before_snapshot_json,snapshot.after_snapshot_json].some(json=>referencesIdentity(JSON.parse(json),row.origin,row.id,row.fullCode))).length;
     const usage = this.batches.getDrawingUsage(row.fullCode, row.status);
     const lineage = row.origin === 'planned' ? (this.db.prepare(`select count(*) as count from drawing_numbers
       where deleted_at is null and id <> ? and (previous_drawing_id = ? or source_drawing_id = ?)`)
@@ -163,19 +170,33 @@ export class DrawingDeletionService {
     const references: DrawingDeletionReferenceCounts = {
       presentPdf: pdf.presentPdf ?? 0, missingPdf: pdf.missingPdf ?? 0,
       sourcePdf: pdf.sourcePdf ?? 0, outlinedPdf: pdf.outlinedPdf ?? 0,
-      currentBom: bom.currentBom ?? 0, historicalBom: bom.historicalBom ?? 0,
+      currentBom: bom.currentBom ?? 0, historicalBom: bom.historicalBom ?? 0, deletedBom: bom.deletedBom ?? 0, bomSnapshots,
       currentMaterial: usage.currentProductCount, historicalMaterial: usage.historicalProductCount,
       lineage, outboundSnapshot, emailDraft: 0, qrCode: 0,
     };
     const blockers: DrawingDeletionBlocker[] = [];
+    const appearanceUsage=(this.db.prepare('select count(*) as n from drawing_appearance_usages where origin=? and record_id=?').get(row.origin,row.id) as {n:number}).n;
+    if(appearanceUsage)blockers.push({kind:'appearance_usage',count:appearanceUsage,message:`无法删除：该图号已明确沿用到 ${appearanceUsage} 个外观版本，须保留占号与追溯`});
     if (references.currentBom) blockers.push({ kind: 'current_bom', count: references.currentBom,
       message: `无法删除：该图号当前被 ${references.currentBom} 条 BOM 明细使用` });
     if (references.currentMaterial) blockers.push({ kind: 'current_material', count: references.currentMaterial,
       message: `无法删除：该图号仍在 ${references.currentMaterial} 个最新有效资料批次中使用` });
     if (references.lineage) blockers.push({ kind: 'lineage', count: references.lineage,
       message: `无法删除：该图号仍被 ${references.lineage} 条图号版本关系引用` });
+    const releaseBlockers:DrawingDeletionBlocker[]=[...blockers];
+    if(row.origin==='historical')releaseBlockers.push({kind:'historical_occupation',count:1,message:'该图号存在历史扫描占用记录，无法释放号码；可删除图号并保留占号。'});
+    else if((row.previousStatus??row.status)!=='reserved')releaseBlockers.push({kind:'usage_unproven',count:1,message:'该正式图号已启用或缺少从未使用的可靠记录，无法确认属于未使用误占；可删除图号并保留占号。'});
+    const protectedRows=(this.db.prepare(`select
+      (select count(*) from pdf_files file where file.${referenceColumn}=@id or exists(select 1 from json_each(file.detected_codes_json) code where code.value=@code)) as pdf,
+      (select count(*) from bom_items item where item.${referenceColumn}=@id) as bom,
+      (select count(*) from outbound_package_items item where item.${referenceColumn}=@id or item.drawing_code_snapshot=@code) as outbound,
+      (select count(*) from drawing_deletion_events event where event.origin=@origin and event.record_id=@id and exists(select 1 from json_each(event.reference_summary_json) refs where cast(refs.value as integer)>0)) as previousReferences,
+      (select count(*) from drawing_numbers drawing where @origin='planned' and (drawing.previous_drawing_id=@id or drawing.source_drawing_id=@id)) as lineage
+    `).get({id:row.id,code:row.fullCode,origin:row.origin}) as Record<string,number>);
+    const protectedCount=Object.values(protectedRows).reduce((sum,count)=>sum+count,0)+bomSnapshots;
+    if(protectedCount)releaseBlockers.push({kind:'protected_history',count:protectedCount,message:'该图号存在受保护的 PDF、BOM、外发、图号关系或删除前历史引用，无法释放号码；须保留占号与追溯。'});
     return { signedId, origin: row.origin, fullCode: row.fullCode, status: row.status,
-      deletable: blockers.length === 0, references, blockers };
+      deletable: blockers.length === 0, releaseEligible:releaseBlockers.length===0,releaseBlockers, references, blockers };
   }
 
   private detachPdfIndexes(row: DeletionRow, mode: 'retain_occupied' | 'release'): void {

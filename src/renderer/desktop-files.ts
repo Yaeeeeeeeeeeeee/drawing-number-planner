@@ -1,3 +1,5 @@
+import type { DrawingObservedFileRequest } from '../core/files/drawing-file-observation';
+
 export interface DesktopFileResult {
   ok: boolean;
   error?: { code: string; message: string };
@@ -5,7 +7,11 @@ export interface DesktopFileResult {
 
 declare global {
   interface PlannerDesktop {
-    showFileInFolder(pdfFileId: number): Promise<DesktopFileResult>;
+    registerDroppedAit?(file:File): Promise<{token:string;fileName:string;displayPath:string}>;
+    selectAitFile?(): Promise<{token:string;fileName:string;displayPath:string}|null>;
+    openPdfInDefaultApp?(pdfFileId: number | DrawingObservedFileRequest): Promise<DesktopFileResult>;
+    showFileInFolder(pdfFileId: number | DrawingObservedFileRequest): Promise<DesktopFileResult>;
+    exportBomPdf?(id: number, revision: number): Promise<DesktopFileResult & { cancelled?: boolean }>;
     showBomAssetInFolder?(assetId: number): Promise<DesktopFileResult>;
     chooseOutboundDirectory?(): Promise<DesktopFileResult & { cancelled?: boolean; path?: string }>;
     showOutboundPackageInFolder?(packageId: number, partNumber?: number): Promise<DesktopFileResult>;
@@ -55,4 +61,22 @@ export async function openIndexedPdfLocation(pdfFileId: number): Promise<Desktop
     return { ok: false, error: { code: 'OPEN_FILE_LOCATION_FAILED',
       message: error instanceof Error ? error.message : '打开文件位置失败' } };
   }
+}
+
+/** The service re-observes the exact drawing and path before invoking Explorer. */
+export async function openDrawingFileLocation(request: DrawingObservedFileRequest): Promise<DesktopFileResult> {
+  if (!window.plannerDesktop) {
+    return { ok: false, error: { code: 'DESKTOP_ONLY', message: '请在 Windows 桌面版打开文件位置' } };
+  }
+  try { return await window.plannerDesktop.showFileInFolder(request); }
+  catch (error) {
+    return { ok: false, error: { code: 'OPEN_FILE_LOCATION_FAILED',
+      message: error instanceof Error ? error.message : '打开文件位置失败' } };
+  }
+}
+
+export async function openPdfInDefaultApp(id: number | DrawingObservedFileRequest): Promise<DesktopFileResult> {
+  if (!window.plannerDesktop?.openPdfInDefaultApp) return {ok:false,error:{code:'DESKTOP_ONLY',message:'请在 Windows 桌面版使用默认程序打开'}};
+  try { return await window.plannerDesktop.openPdfInDefaultApp(id); }
+  catch(error) { return {ok:false,error:{code:'OPEN_PDF_FAILED',message:error instanceof Error?error.message:'打开 PDF 失败'}}; }
 }

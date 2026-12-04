@@ -1,5 +1,7 @@
+import {ProductOrder,type ProductOrderMove} from './product-order.js';
 import type { PlannerDatabase } from '../../db/database.js';
-import { QrRepository } from '../qr/qr-repository.js';
+import { ensureProductIdentity, listRawProductIds, resolveCanonicalProductId } from './appearance-identity.js';
+import { DrawingAssociationService } from '../drawings/drawing-association-service.js';
 import { ProductRepository } from './product-repository.js';
 import type { ConfirmHistoricalProductCandidateInput, HistoricalProductCandidate, Product, ProductFilters, ProductInput, ProductReferenceSummary } from './product-types.js';
 
@@ -11,12 +13,15 @@ export class ProductError extends Error {
 }
 
 export class ProductService {
+  private readonly order: ProductOrder;
   private readonly repository: ProductRepository;
-  constructor(private readonly database: PlannerDatabase) { this.repository = new ProductRepository(database); }
+  constructor(private readonly database: PlannerDatabase) { this.repository = new ProductRepository(database); this.order = new ProductOrder(database); }
 
   list(filters: ProductFilters = {}): { items: Product[] } {
-    return { items: this.repository.list(filters) };
+    return { items: this.order.sort(this.repository.list(filters)) };
   }
+
+  saveOrder(move: ProductOrderMove) { return this.order.save(move); }
 
   get(id: number): Product {
     const product = this.repository.get(id);
@@ -29,13 +34,14 @@ export class ProductService {
     return this.database.transaction(() => {
       try {
         const product = this.repository.create(normalized);
-        new QrRepository(this.database).ensureForProduct(product.id);
+        ensureProductIdentity(this.database,product.id);
         return product;
       } catch (error) { return this.mapDatabaseError(error); }
     })();
   }
 
   update(id: number, input: ProductInput): Product {
+    this.rejectMergedAliasMutation(id);
     const current = this.get(id);
     const normalized = this.validateAndNormalize(input, id);
     if (this.repository.hasDrawingReferences(id) && this.changesReferencedMeaning(current, normalized)) {
@@ -46,11 +52,13 @@ export class ProductService {
   }
 
   deactivate(id: number): Product {
+    this.rejectMergedAliasMutation(id);
     this.get(id);
     return this.repository.deactivate(id);
   }
 
   activate(id: number): Product {
+    this.rejectMergedAliasMutation(id);
     this.get(id);
     return this.repository.activate(id);
   }
@@ -58,6 +66,7 @@ export class ProductService {
   delete(id: number): { deleted: true } {
     return this.database.transaction(() => {
       this.get(id);
+      if(resolveCanonicalProductId(this.database,id)!==id||listRawProductIds(this.database,id).length>1)throw new ProductError('PRODUCT_REFERENCED','归并档案必须保留全部原始身份');
       this.rejectIfReferenced(this.repository.getReferenceSummary(id));
       this.repository.deleteBlankDefaultQrPlaceholders(id);
       this.rejectIfReferenced(this.repository.getReferenceSummary(id));
@@ -83,8 +92,8 @@ export class ProductService {
     if (![input.productCategory, input.sku, input.model].every((value) => value.trim().length > 0)) {
       throw new ProductError('INVALID_HISTORICAL_CANDIDATE', '历史产品候选信息不完整');
     }
+    // This action repairs retained historical ownership; back up before its outer transaction.
     return this.database.transaction(() => {
-      if (this.repository.hasSku(input.sku)) throw new ProductError('DUPLICATE_SKU', 'SKU 已存在');
       const candidate = this.listHistoricalCandidates().items.find((item) => item.productCategory === input.productCategory
         && item.sku === input.sku && item.model === input.model);
       if (!candidate) throw new ProductError('STALE_HISTORICAL_CANDIDATE', '历史产品候选已变化，请刷新后重试');
@@ -100,13 +109,20 @@ export class ProductService {
         defaultAppearanceId: input.defaultAppearanceId,
         referenceProductId: null,
       });
+      const confirmedRows = this.database.prepare(`select id from historical_drawing_numbers
+        where product_id is null and detected_product_category=? and detected_sku=? and detected_model=?`).all(input.productCategory,input.sku,input.model) as Array<{id:number}>;
       const linkedHistoricalCount = this.repository.linkHistoricalCandidate(input, product.id);
       if (linkedHistoricalCount !== candidate.historicalDrawingCount) {
         throw new ProductError('STALE_HISTORICAL_CANDIDATE', '历史产品候选已变化，请刷新后重试');
       }
+      // This explicit user action is a durable confirmation, unlike scanner-populated raw IDs.
+      const associations = new DrawingAssociationService(this.database);
+      associations.correctMany(confirmedRows.map(row=>({signedId:-row.id,productId:product.id})),'用户确认历史产品候选，核对完整目录身份后建立产品归属');
       return { product, linkedHistoricalCount };
     })();
   }
+
+  private rejectMergedAliasMutation(id:number):void {if(resolveCanonicalProductId(this.database,id)!==id)throw new ProductError('PRODUCT_REFERENCED','归并后的原始身份仅供历史查询，请编辑规范主产品');}
 
   private validateAndNormalize(input: ProductInput, currentId?: number): ProductInput {
     const sku = input.sku?.trim();
@@ -134,19 +150,12 @@ export class ProductService {
   }
 
   private mapDatabaseError(error: unknown): never {
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed: products.sku')) {
-      throw new ProductError('DUPLICATE_SKU', 'SKU 已存在');
-    }
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed: products.brand_id, products.model')) {
-      throw new ProductError('DUPLICATE_MODEL', '同一品牌下型号已存在');
-    }
     throw error;
   }
 
   private changesReferencedMeaning(current: Product, next: ProductInput): boolean {
     return current.brandId !== next.brandId
       || current.productSizeId !== next.productSizeId
-      || current.defaultAppearanceId !== next.defaultAppearanceId
       || current.model !== next.model
       || current.productCategory !== next.productCategory
       || current.referenceProductId !== next.referenceProductId;

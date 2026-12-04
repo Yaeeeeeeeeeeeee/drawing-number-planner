@@ -214,8 +214,8 @@ describe('drawing library API', () => {
     expect(retained.json()).toEqual({ outcome: 'deleted_retained', fullCode: reserved.fullCode, occupied: true });
     const released = await app.inject({ method: 'POST', url: `/api/drawings/${-historicalId}/delete`,
       payload: { mode: 'release', confirmedCode: historicalCode } });
-    expect(released.statusCode).toBe(200);
-    expect(released.json()).toEqual({ outcome: 'deleted_released', fullCode: historicalCode, occupied: false });
+    expect(released.statusCode).toBe(409);
+    expect(released.json().error.message).toContain('历史扫描');
     expect((await app.inject({ method: 'GET', url: '/api/drawings?deletionState=deleted-retained' })).json())
       .toEqual(expect.objectContaining({ total: 1, items: [expect.objectContaining({ fullCode: reserved.fullCode })] }));
     expect((await app.inject({ method: 'POST', url: `/api/drawings/${reserved.id}/restore`, payload: { confirmed: true } })).statusCode)
@@ -246,7 +246,7 @@ it('serves navigation before signed detail IDs and validates actual usage filter
   const before = db.serialize(); db.pragma('query_only = ON');
   try {
     const navigation = await app.inject({ method: 'GET', url: '/api/drawings/navigation' });
-    expect(navigation.statusCode).toBe(200); expect(navigation.json()).toEqual({ batches: [] });
+    expect(navigation.statusCode).toBe(200); expect(navigation.json()).toEqual({ batches: [],mainCategories:[expect.objectContaining({productId,code:'04',name:'Main',count:1})] });
     const filtered = await app.inject({ method: 'GET', url: `/api/drawings?productId=${productId}&associationState=pending` });
     expect(filtered.statusCode).toBe(200); expect(filtered.json().items.map((item: { id: number }) => item.id)).toEqual([planned.id]);
     expect((await app.inject({ method: 'GET', url: '/api/drawings?usageBatchId=1' })).json().total).toBe(0);
@@ -256,4 +256,129 @@ it('serves navigation before signed detail IDs and validates actual usage filter
     expect((await app.inject({ method: 'GET', url: `/api/drawings/${planned.id}` })).json().businessUsage).toEqual([]);
     expect(db.serialize().equals(before)).toBe(true);
   } finally { db.pragma('query_only = OFF'); await app.close(); }
+});
+
+it('serves actual catalog counts and product-only unassociated filters without modifying data', async () => {
+  seedPlannedDrawing(db);
+  seedHistoricalDrawing(db);
+  const app = Fastify(); registerDrawingRoutes(app, new DrawingQueryService(db));
+  const before = db.serialize(); db.pragma('query_only = ON');
+  try {
+    const response = await app.inject({ method: 'GET', url: '/api/drawings/navigation-counts?page=9&pageSize=1' });
+    expect(response.statusCode).toBe(200);
+    const counts = response.json();
+    const all = await app.inject({ method: 'GET', url: '/api/drawings' });
+    const pending = await app.inject({ method: 'GET', url: '/api/drawings?associationState=unassociated' });
+    expect(counts.total).toBe(all.json().total);
+    expect(counts.unassociated).toBe(pending.json().total);
+    expect(counts.products).toEqual([expect.objectContaining({ count: 1 })]);
+    const recycle = await app.inject({ method: 'GET', url: '/api/drawings?deletionState=deleted' });
+    expect(recycle.statusCode).toBe(200); expect(recycle.json().total).toBe(counts.recycle);
+    const category = await app.inject({ method: 'GET', url: '/api/drawings?navigationProductCategory=C' });
+    expect(category.statusCode).toBe(200); expect(category.json().total).toBe(1);
+    expect((await app.inject({ method: 'GET', url: '/api/drawings/navigation-counts?unknown=1' })).statusCode).toBe(400);
+    expect(db.serialize().equals(before)).toBe(true);
+  } finally { db.pragma('query_only = OFF'); await app.close(); }
+});
+
+it('previews and explicitly confirms reuse through real routes, preserving original ownership and an empty BOM',async()=>{
+ const seeded=seedPlannedDrawing(db);const raw=db.prepare('select product_id,appearance_id from drawing_numbers where id=?').get(seeded.id) as {product_id:number;appearance_id:number};
+ const {ensureProductAppearance}=await import('../../src/core/products/appearance-identity');ensureProductAppearance(db,raw.product_id);
+ const first=db.prepare('select id from product_appearance_versions where product_id=?').get(raw.product_id) as {id:number};
+ db.prepare("insert into drawing_appearance_bindings(origin,record_id,product_id,appearance_version_id,source,revision,updated_at) values('planned',?,?,?,'planning',1,'now')").run(seeded.id,raw.product_id,first.id);
+ const target=Number(db.prepare("insert into product_appearance_versions(product_id,version_number,appearance_id,label,status,created_at) values(?,2,?,'Second','draft','now')").run(raw.product_id,raw.appearance_id).lastInsertRowid);
+ const app=Fastify();registerDrawingRoutes(app,new DrawingQueryService(db));
+ try{
+ const input={signedId:seeded.id,productId:raw.product_id,appearanceVersionId:target,reason:'核验旧物料继续使用'};
+ const preview=await app.inject({method:'POST',url:'/api/drawings/reuse-preview',payload:input});expect(preview.statusCode).toBe(200);
+ const unconfirmed=await app.inject({method:'POST',url:'/api/drawings/reuse-confirm',payload:{...input,fingerprint:preview.json().fingerprint}});expect(unconfirmed.statusCode).toBe(400);
+ const confirm=await app.inject({method:'POST',url:'/api/drawings/reuse-confirm',payload:{...input,fingerprint:preview.json().fingerprint,confirmed:true}});expect(confirm.statusCode).toBe(200);expect(confirm.json()).toEqual({updated:1});
+ const list=await app.inject({method:'GET',url:`/api/drawings?productId=${raw.product_id}&appearanceVersionId=${target}`});expect(list.json().items.map((row:{id:number})=>row.id)).toEqual([seeded.id]);
+ expect(db.prepare('select appearance_version_id from drawing_appearance_bindings').get()).toEqual({appearance_version_id:first.id});expect(db.prepare('select * from bom_versions').all()).toEqual([]);
+ }finally{await app.close();}
+});
+
+it('persists one-click classification through the real HTTP route and exposes it in library counts',async()=>{
+  const id=seedPlannedDrawing(db);
+  const historicalId=seedHistoricalDrawing(db);
+  const productId=(db.prepare('select product_id from drawing_numbers where id=?').get(id.id) as {product_id:number}).product_id;
+  db.prepare('update historical_drawing_numbers set product_id=? where id=?').run(productId,historicalId);
+  const app=Fastify();registerDrawingRoutes(app,new DrawingQueryService(db));
+  try {
+    const response=await app.inject({method:'POST',url:'/api/drawings/association-classify',payload:{}});
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({updated:2,after:{historicalAssociated:1}});
+    const library=await app.inject({method:'GET',url:`/api/drawings?productId=${productId}`});
+    expect(library.json().total).toBe(2);
+    const invalid=await app.inject({method:'POST',url:'/api/drawings/association-classify',payload:{signedIds:[0]}});
+    expect(invalid.statusCode).toBe(400);
+    expect(id).toBeDefined();
+  }finally{await app.close();}
+});
+
+
+it('round-trips formal and historical business status through strict APIs without changing protected facts', async () => {
+  const planned = seedPlannedDrawing(db, 'active');
+  const history = seedHistoricalDrawing(db);
+  const insert = db.prepare(`insert into pdf_files(relative_path,file_name,drawing_id,historical_drawing_id,
+    match_status,detected_codes_json,conversion_type,size_bytes,modified_at,scanned_at,is_present)
+    values(?,?,?,?,'matched','[]','outlined',12,'old','old',1)`);
+  insert.run('formal.pdf','formal.pdf',planned.id,null);
+  insert.run('historical.pdf','historical.pdf',null,history);
+  const facts = () => ({
+    files:db.prepare('select * from pdf_files order by id').all(),
+    planned:db.prepare('select full_code,product_id,appearance_id,color_id,created_at,deleted_at,deletion_mode from drawing_numbers').all(),
+    historical:db.prepare('select full_code,product_id,first_seen_at,deleted_at,deletion_mode from historical_drawing_numbers').all(),
+  });
+  const before = facts();
+  const app = Fastify(); registerDrawingRoutes(app,new DrawingQueryService(db));
+  try {
+    for (const [url, status] of [[`/api/drawings/${planned.id}/void`,'voided'],
+      [`/api/historical-drawings/${history}/deactivate`,'inactive']] as const) {
+      const response = await app.inject({method:'POST',url,payload:{confirmed:true}});
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({status,occupied:true,hasOutlinedFile:true});
+    }
+    const inactive = await app.inject({method:'GET',url:'/api/drawings?status=inactive'});
+    expect(new Set(inactive.json().items.map((row:{id:number})=>row.id))).toEqual(new Set([planned.id,-history]));
+    for (const signedId of [planned.id,-history]) {
+      const qualification = await app.inject({method:'GET',url:`/api/drawings/${signedId}/deletion-preview`});
+      expect(qualification.json().releaseEligible).toBe(false);
+    }
+    for (const url of [`/api/drawings/${planned.id}/activate`,`/api/historical-drawings/${history}/activate`]) {
+      const response = await app.inject({method:'POST',url,payload:{confirmed:true}});
+      expect(response.statusCode).toBe(200); expect(response.json()).toMatchObject({status:'active',occupied:true});
+    }
+    for (const id of [0,-history]) {
+      for (const action of ['activate','deactivate']) {
+        expect((await app.inject({method:'POST',url:`/api/historical-drawings/${id}/${action}`,payload:{confirmed:true}})).statusCode).toBe(400);
+      }
+    }
+    expect((await app.inject({method:'POST',url:`/api/drawings/${-history}/associate-pdf`,
+      payload:{pdfIndexId:1,conversionType:'source'}})).json().error.code).toBe('HISTORICAL_READ_ONLY');
+    expect(facts()).toEqual(before);
+    expect((await app.inject({method:'GET',url:'/api/drawings?status=inactive'})).json().total).toBe(0);
+  } finally { await app.close(); }
+});
+
+
+describe('V5 explicit force release API',()=>{
+  it('keeps ordinary release blocked, requires impact+confirmation, and rejects stale impact',async()=>{
+    const drawing=seedPlannedDrawing(db,'active');
+    const app=Fastify();registerDrawingRoutes(app,new DrawingQueryService(db));
+    try {
+      const ordinary=await app.inject({method:'POST',url:`/api/drawings/${drawing.id}/delete`,payload:{mode:'release',confirmedCode:drawing.fullCode}});
+      expect(ordinary.statusCode).toBe(409);
+      const preview=await app.inject({method:'GET',url:`/api/drawings/${drawing.id}/force-release-preview`});
+      expect(preview.statusCode).toBe(200);
+      const missing=await app.inject({method:'POST',url:`/api/drawings/${drawing.id}/force-release`,payload:{fingerprint:preview.json().fingerprint}});
+      expect(missing.statusCode).toBe(400);
+      const stale=await app.inject({method:'POST',url:`/api/drawings/${drawing.id}/force-release`,payload:{fingerprint:'old',confirmed:true}});
+      expect(stale.statusCode).toBe(409);
+      const released=await app.inject({method:'POST',url:`/api/drawings/${drawing.id}/force-release`,payload:{fingerprint:preview.json().fingerprint,confirmed:true}});
+      expect(released.statusCode).toBe(200);expect(released.json().occupied).toBe(false);
+      expect((await app.inject({method:'GET',url:`/api/drawings/${drawing.id}`})).statusCode).toBe(404);
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+    }finally{await app.close();}
+  });
 });

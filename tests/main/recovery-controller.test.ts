@@ -21,6 +21,12 @@ function fixture(overrides: Record<string, unknown> = {}) {
 }
 
 describe('desktop recovery controller', () => {
+  it('opens native database reselection even when service health and the renderer are unavailable', async () => {
+    const reselectDatabase = vi.fn(async () => ({ok:true as const,cancelled:true}));
+    const {controller,dependencies} = fixture({reselectDatabase,serviceHealth:vi.fn(()=>({status:'failed',restartAttempts:0,error:'offline'}))});
+    await expect(createNativeRecoveryActions(controller).reselectDatabase()).resolves.toEqual({ok:true,cancelled:true});
+    expect(reselectDatabase).toHaveBeenCalledOnce(); expect(dependencies.listTasks).not.toHaveBeenCalled();
+  });
   it('turns a non-JSON service failure into a structured recovery error', () => {
     expect(() => parseRecoveryServiceResponse({ ok: false, status: 502 }, 'Bad Gateway'))
       .toThrow(expect.objectContaining({ code: 'RECOVERY_REQUEST_FAILED', message: '本地服务请求失败（502）' }));
@@ -66,6 +72,16 @@ describe('desktop recovery controller', () => {
     expect(dependencies.cancelTask).toHaveBeenCalledWith('task-1');
     expect(dependencies.waitForTask).toHaveBeenCalledWith('task-1', 5_000);
     expect(calls).toEqual(['cancel', 'wait', 'restart', 'notify', 'relaunch', 'exit']);
+  });
+
+  it('waits for a scan that is already stopping without submitting another cancellation', async () => {
+    const { controller, dependencies, calls } = fixture({
+      listTasks: vi.fn(async () => [{ id: 'draining', status: 'running', progress: { phase: 'stopping' } }]),
+    });
+    await controller.relaunchApp();
+    expect(dependencies.cancelTask).not.toHaveBeenCalled();
+    expect(dependencies.waitForTask).toHaveBeenCalledWith('draining', 5_000);
+    expect(calls).toEqual(['wait', 'restart', 'notify', 'relaunch', 'exit']);
   });
 
   it('recovers a failed service without trying to query tasks through it first', async () => {

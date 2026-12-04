@@ -5,9 +5,12 @@ export type HistoricalDrawingStatus = 'active' | 'inactive';
 export type DrawingStatus = PlannedDrawingStatus | HistoricalDrawingStatus | 'historical';
 export type DrawingOrigin = 'planned' | 'historical';
 export type FilePresenceFilter = 'present' | 'missing' | 'all';
-export type DrawingDeletionState = 'normal' | 'deleted-retained' | 'deleted-released' | 'all';
+export type DrawingDeletionState = 'normal' | 'deleted' | 'deleted-retained' | 'deleted-released' | 'all';
+
+export type DrawingLifecycleView = ReturnType<import("./drawing-lifecycle-store.js").DrawingLifecycleStore["read"]>;
 
 export interface DrawingRecord {
+  versionStatus?: DrawingLifecycleView["state"];
   id: number;
   origin: DrawingOrigin;
   sku: string | null;
@@ -16,6 +19,9 @@ export interface DrawingRecord {
   productId: number | null;
   model: string;
   productCategory: string;
+  appearanceVersionId?: number | null;
+  appearanceVersionLabel?: string | null;
+  associationEvidence?: string[];
   appearanceId: number | null;
   appearanceName: string;
   brandId: number | null;
@@ -55,7 +61,11 @@ export interface DrawingRecord {
 }
 
 export interface DrawingFileRecord {
+  presenceStatus?: import('../files/pdf-presence.js').PdfPresenceStatus;
+  presenceMessage?: string;
+  indexedIsPresent?: boolean;
   pdfIndexId: number;
+  materialBatchId?: number | null;
   fileName: string;
   relativePath: string;
   isPresent: boolean;
@@ -94,6 +104,12 @@ export interface DrawingNavigationBatch extends MaterialBatchView {
 }
 
 export interface DrawingDetailRecord extends DrawingRecord {
+  lifecycle?: DrawingLifecycleView;
+  firstOccurrenceBatch?: {id:number;name:string}|null;
+  firstBatchAmbiguous?: boolean;
+  firstBom?: {id:number;productId:number;versionNumber:number;businessDate:string|null;model:string}|null;
+  fileObservation?: import('../files/drawing-file-observation.js').DrawingFileObservation;
+  associationHistory?: unknown[];
   sourceFiles: DrawingFileRecord[];
   outlinedFiles: DrawingFileRecord[];
   currentBomUsage: DrawingBomUsage[];
@@ -109,15 +125,18 @@ export interface DrawingSearchFilters {
   model?: string;
   sku?: string;
   productCategory?: string;
+  navigationProductCategory?: string;
   brandId?: number;
   appearanceId?: number;
+  appearanceVersionId?: number;
   mainCategoryId?: number;
   projectItemId?: number;
   colorId?: number;
   materialBatchId?: number;
   productId?: number;
   usageBatchId?: number;
-  associationState?: 'pending';
+  batchStatus?: 'current' | 'historical';
+  associationState?: 'pending' | 'unassociated';
   status?: DrawingStatus;
   sourcePresence?: FilePresenceFilter;
   outlinedPresence?: FilePresenceFilter;
@@ -132,4 +151,16 @@ export interface PagedDrawingResult {
   total: number;
   page: number;
   pageSize: number;
+}
+
+/** Counts use the same read-only record identity and predicates as the list. */
+export interface DrawingNavigationCounts {
+  mainCategories?: Array<{productId:number;mainCategoryId:number;name:string;code:string;count:number}>;
+  appearances: Array<{appearanceVersionId:number;count:number}>;
+  total: number;
+  categories: Array<{ name: string; count: number }>;
+  products: Array<{ productId: number; count: number }>;
+  batches: Array<{ materialBatchId: number; productId: number; count: number }>;
+  unassociated: number;
+  recycle: number;
 }
