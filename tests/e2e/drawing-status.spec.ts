@@ -128,7 +128,7 @@ test('new reservations display as pending across app reopen and change only on e
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: baselineDrawing.fullCode, exact: true }).click();
     await expect(panel(page).getByRole('heading', { name: '03 批次使用记录' })).toBeVisible();
-    await expect(panel(page).getByText('01.20261101', { exact: true })).toBeVisible();
+    await expect(panel(page).getByText('01.20261101', { exact: true }).first()).toBeVisible();
     await page.screenshot({ path: join(output, 'drawing-lifecycle-baseline.png') });
 
     await page.reload();
@@ -147,9 +147,11 @@ test('new reservations display as pending across app reopen and change only on e
     try {
       await reopened.goto(connection.url);
       await navigate(reopened, '图号库');
+      await expect(reopened.locator('.drawing-list-heading')).toContainText('4 个图号');
       const filter = reopened.getByRole('combobox', {name:'状态',exact:true});
       const apply = async (status: string, count: number) => {
         await filter.selectOption(status);
+        await expect(filter).toHaveValue(status);
         await reopened.getByRole('button', { name: '查询', exact: true }).click();
         await expect(reopened.locator('.drawing-list-heading')).toContainText(`${count} 个图号`);
         const query = status ? '?status=' + status : '';
@@ -228,7 +230,8 @@ test('new reservations display as pending across app reopen and change only on e
         await reopened.getByRole('button', { name: code, exact: true }).click();
         await expect(panel(reopened).locator('.drawing-version-badge')).toHaveText(state);
         if (event) await expect(panel(reopened).getByText(event, { exact: false }).first()).toBeVisible();
-        await panel(reopened).getByRole('heading', { name:'03 批次使用记录' }).scrollIntoViewIfNeeded();
+        const timeline = panel(reopened).getByRole('heading', { name:'03 批次使用记录' }).locator('..');
+        await timeline.scrollIntoViewIfNeeded();
         await reopened.screenshot({ path: join(output,screenshot) });
       }
       addBatch('02.20261102', replacement.fullCode);
@@ -237,6 +240,19 @@ test('new reservations display as pending across app reopen and change only on e
       addBatch('03.20261103', baselineDrawing.fullCode);
       await scanner.scan();
       await capture(baselineDrawing.fullCode, '当前使用', 'lifecycle-reused.png', '重新投入使用');
+      const timeline = panel(reopened).getByRole('list', { name: '批次生命周期' });
+      const events = timeline.getByRole('listitem');
+      await expect(events).toHaveCount(3);
+      await expect(events.nth(0)).toContainText('01.20261101');
+      await expect(events.nth(0)).toHaveAttribute('data-tone', 'history');
+      await expect(events.nth(1)).toContainText(replacement.fullCode);
+      await expect(events.nth(1)).toHaveAttribute('data-tone', 'replaced');
+      await expect(events.nth(2)).toContainText('03.20261103');
+      await expect(events.nth(2)).toHaveAttribute('data-tone', 'current');
+      await expect(timeline.locator('time[datetime]')).toHaveCount(3);
+      await panel(reopened).getByRole('button', { name: '关闭图号详情' }).click();
+      await expect(reopened.getByRole('columnheader', { name:'版本状态' })).toBeVisible();
+      await reopened.screenshot({ path:join(output,'lifecycle-list.png') });
       await capture(replacement.fullCode, '已被替代', 'lifecycle-chain.png', baselineDrawing.fullCode);
       addBatch('04.20261104');
       await scanner.scan();

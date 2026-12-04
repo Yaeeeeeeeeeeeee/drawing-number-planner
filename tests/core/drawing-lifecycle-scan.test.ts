@@ -37,8 +37,8 @@ it('derives lifecycle from real closed directories, including an observed empty 
     const fullCode=plan.preview({productId:p.id,appearanceVersionId,rows:[row]}).rows[0].fullCode;
     const [{id}]=plan.reserve({productId:p.id,appearanceVersionId,rows:[{...row,expectedFullCode:fullCode}]});
     const base=join(root,'冰柜','DEMOSKU-MODEL','03.量产后的变更文件（已量产的产品看最新日期）');
-    const write=(name:string)=>{
-      const target=join(base,name,`${fullCode}-铭牌（转曲）.pdf`);
+    const write=(name:string,code=fullCode)=>{
+      const target=join(base,name,`${code}-铭牌（转曲）.pdf`);
       mkdirSync(join(base,name),{recursive:true});
       writeFileSync(target,'%PDF 生命周期夹具');
       return target;
@@ -56,15 +56,37 @@ it('derives lifecycle from real closed directories, including an observed empty 
     const bomInput={productId:p.id,appearanceVersionId,businessChangeDate:'2026-01-01',expectedCurrentVersionId:null,items};
     const saved=bom.saveVersion(bomInput).version;
     const historicalItems=db.prepare('select * from bom_items where bom_version_id=?').all(saved.id);
-    mkdirSync(join(base,'02.20260202'));
+    // Same business slot, different occupied drawing number.
+    const replacementRow={...row,clientId:'replacement'};
+    const replacementRequest={productId:p.id,appearanceVersionId,rows:[replacementRow]};
+    const replacementCode=plan.preview(replacementRequest).rows[0].fullCode;
+    const [replacement]=plan.reserve({...replacementRequest,rows:[{...replacementRow,expectedFullCode:replacementCode}]});
+    const replacementPdf=write('02.20260202',replacementCode);
     await service.scan();
-    expect(lifecycle.read('planned',id).state).toBe('cancelled');
+    expect(lifecycle.read('planned',id)).toMatchObject({state:'replaced',latest:{
+      kind:'replaced',replacementId:replacement.id,replacementCode,batchName:'02.20260202',
+    }});
+    expect(lifecycle.read('planned',replacement.id).state).toBe('current');
+    expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
+    write('03.20260303');
+    await service.scan();
+    expect(lifecycle.read('planned',id).state).toBe('current');
+    expect(lifecycle.read('planned',id).events.map(e=>e.kind)).toEqual(['baseline','replaced','restored']);
+    expect(lifecycle.read('planned',replacement.id)).toMatchObject({state:'replaced',latest:{
+      replacementId:id,replacementCode:fullCode,batchName:'03.20260303',
+    }});
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
+    expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
+    expect(readFileSync(replacementPdf,'utf8')).toBe('%PDF 生命周期夹具');
+    mkdirSync(join(base,'04.20260404'));
+    await service.scan();
+    expect(lifecycle.read('planned',id)).toMatchObject({state:'cancelled',latest:{batchName:'04.20260404'}});
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('voided');
     expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
     expect(()=>bom.saveVersion({...bomInput,businessChangeDate:'2026-02-02',expectedCurrentVersionId:saved.id})).toThrow(/停用|作废/);
-    write('03.20260303');
+    write('05.20260505');
     await service.scan();
-    expect(lifecycle.read('planned',id).events.map(e=>e.kind)).toEqual(['baseline','cancelled','restored']);
+    expect(lifecycle.read('planned',id).events.map(e=>e.kind)).toEqual(['baseline','replaced','restored','cancelled','restored']);
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
     expect(readFileSync(original,'utf8')).toBe('%PDF 生命周期夹具');
     const secondProject=d.create({type:'project_item',code:'02',name:'独立物料',parentId:main}).id;
@@ -79,7 +101,7 @@ it('derives lifecycle from real closed directories, including an observed empty 
     expect(lifecycle.read('planned',second.id).events).toEqual([]);
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('reserved');
 
-    const mixed=join(base,'04.20260404');
+    const mixed=join(base,'06.20260606');
     mkdirSync(mixed);
     for(let index=0;index<501;index++){
       writeFileSync(join(mixed,`${secondCode}-独立物料-${index}（转曲）.pdf`),'%PDF 可核实定稿');

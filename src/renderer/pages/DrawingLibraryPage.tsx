@@ -556,18 +556,44 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
       {latest && state === 'cancelled' && <div><dt>取消生效批次</dt><dd>{latest.batchName}</dd></div>}
       {(!state || state === 'pending') && <div><dt>待确认原因</dt><dd>{latest?.reason ?? (latest ? '同一业务槽位存在多个候选或颜色不一致' : '尚未取得可确认的结案批次快照')}</dd></div>}
     </dl>
-    {lifecycle?.events.length ? <ol>{lifecycle.events.map(event => <li key={`${event.batchId}:${event.kind}`}>
-      {event.batchName} · {lifecycleLabels[event.kind]}{event.replacementCode && ` · ${event.replacementCode}`}
-    </li>)}</ol> : <p className="muted-text">暂无批次使用记录</p>}
-    {!!lifecycle?.anomalies?.length && <ul>{lifecycle.anomalies.map(event => <li key={event.id}>
-      系统记录 · <time dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
-      {' · 批次快照异常 · '}{event.reason}
-    </li>)}</ul>}
-    {!!lifecycle?.systemEvents?.length && <ul>{lifecycle.systemEvents.map(event => <li key={event.id}>
-      系统记录 · <time dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
-      {' · 人工业务状态变更为'}{drawingStatusPresentation({ status: event.newStatus as DrawingView['status'], deletedAt: null, deletionMode: null }).label}
-    </li>)}</ul>}
+    {lifecycle?.events.length ? (
+      <ol className="drawing-lifecycle-timeline" aria-label="批次生命周期" role="list">
+        {lifecycle.events.map(event => {
+          const current = state === 'current' && event.batchId === latest?.batchId && event.kind === latest.kind;
+          const tone = current ? 'current' : event.kind === 'replaced' ? 'replaced' : 'history';
+          return (
+            <li key={`${event.batchId}:${event.kind}`} data-tone={tone}>
+              <div className="drawing-lifecycle-event">
+                <strong>{event.batchName}</strong>
+                <span className="drawing-lifecycle-event-label">{lifecycleLabels[event.kind]}</span>
+                {current && <span className="drawing-lifecycle-event-label">当前批次</span>}
+              </div>
+              {event.replacementCode && <div className="drawing-lifecycle-replacement">替代图号 <strong>{event.replacementCode}</strong></div>}
+              <div className="drawing-lifecycle-system">系统记录 · 扫描登记 <DrawingLifecycleTime value={event.recordedAt}/></div>
+            </li>
+          );
+        })}
+      </ol>
+    ) : <p className="muted-text">暂无批次使用记录</p>}
+    {Boolean(lifecycle?.anomalies?.length || lifecycle?.systemEvents?.length) && <ol className="drawing-lifecycle-timeline" aria-label="系统操作与异常" role="list">
+      {[
+        ...(lifecycle?.anomalies ?? []).map(event => ({
+          key: `anomaly:${event.id}`, recordedAt: event.recordedAt, label: '批次快照异常', detail: event.reason,
+        })),
+        ...(lifecycle?.systemEvents ?? []).map(event => ({
+          key: `status:${event.id}`, recordedAt: event.recordedAt, label: '人工业务状态变更',
+          detail: drawingStatusPresentation({ status: event.newStatus as DrawingView['status'], deletedAt: null, deletionMode: null }).label,
+        })),
+      ].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)).map(event => <li key={event.key} data-tone="history">
+        <div className="drawing-lifecycle-event"><strong>{event.label}</strong><span>{event.detail}</span></div>
+        <div className="drawing-lifecycle-system">系统记录 · <DrawingLifecycleTime value={event.recordedAt}/></div>
+      </li>)}
+    </ol>}
   </section>;
+}
+
+function DrawingLifecycleTime({ value }: { value: string }) {
+  return <time dateTime={value}>{new Date(value).toLocaleString('zh-CN', { hour12: false })}</time>;
 }
 
 function DrawingStatusBadge({ drawing }: { drawing: DrawingView }) {
