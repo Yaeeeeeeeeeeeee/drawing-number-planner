@@ -388,9 +388,14 @@ export class FileService {
       execution.status = 'finalizing';
       execution.progress = { ...execution.progress, phase: 'finalizing', message: '正在安全提交' };
       execution.lastProgressAt = new Date().toISOString();
+      const emptyDirectories = new Map<string,string>();
+      for (const [path,snapshot] of directories) {
+        const relativePath = relative(workspaceRoot,path);
+        if (snapshot.empty && relativePath) emptyDirectories.set(toWorkspacePathKey(relativePath),JSON.stringify(snapshot));
+      }
       const { missing, historicalRegistered, lifecycle, scan: completedScan } = this.repository.replaceScan(
         records, historicalCodes, scannedAt, undefined, pdfWorkspaceKey(workspaceRoot), scope, [...directories.keys()].map(path => relative(workspaceRoot, path)),
-        new Map([...directories].filter(([,snapshot]) => snapshot.empty).map(([path,snapshot]) => [toWorkspacePathKey(relative(workspaceRoot,path)),JSON.stringify(snapshot)])), confirmedEmptyToken,
+        emptyDirectories, confirmedEmptyToken,
       );
       const result: FileScanSummary = { total: records.length,
         matched: records.filter((file) => file.matchStatus === 'matched').length,

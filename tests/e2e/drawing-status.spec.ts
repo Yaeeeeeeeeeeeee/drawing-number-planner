@@ -162,13 +162,14 @@ test('new reservations display as pending across app reopen and change only on e
         expect(result.data.total).toBe(count);
         expect(navCount.data.total).toBe(count);
       };
-      await apply('reserved', 2);
+      await apply('reserved', 1);
       await reopened.screenshot({ path: join(output, 'drawing-pending-filter.png') });
-      await apply('active', 1);
+      await apply('active', 2);
+      await expect(reopened.getByRole('button',{name:baselineDrawing.fullCode,...exact})).toBeVisible();
       await expect(reopened.getByRole('button', { name: firstHistory, ...exact })).toBeVisible();
       await apply('inactive', 1);
       await expect(reopened.getByRole('button', { name: stoppedHistory, ...exact })).toBeVisible();
-      await apply('reserved', 2);
+      await apply('reserved', 1);
       await openRow(reopened).click();
       await assertPending(reopened);
       expect(formal()).toEqual(reserved);
@@ -187,7 +188,7 @@ test('new reservations display as pending across app reopen and change only on e
       await select.selectOption('active');
       await expect(badge).toHaveText('已启用');
       await expect(badge).toHaveCSS('background-color', 'rgb(230, 242, 234)');
-      await expect(reopened.locator('.drawing-list-heading')).toContainText('1 个图号');
+      await expect(reopened.locator('.drawing-list-heading')).toContainText('0 个图号');
       await reopened.screenshot({ path: join(output, 'drawing-active-detail.png') });
       const active = formal();
       expect(active).toEqual({ ...reserved, status: 'active' });
@@ -255,7 +256,10 @@ test('new reservations display as pending across app reopen and change only on e
       await reopened.screenshot({ path:join(output,'lifecycle-list.png') });
       await capture(replacement.fullCode, '已被替代', 'lifecycle-chain.png', baselineDrawing.fullCode);
       addBatch('04.20261104');
-      await scanner.scan();
+      const empty = await scanner.scan();
+      expect(empty.lifecycle!.emptyCandidates).toHaveLength(1);
+      expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(baselineDrawing.id)).toBe('active');
+      await scanner.confirmEmptyBatch(empty.scanId,empty.lifecycle!.emptyCandidates[0].id);
       await capture(baselineDrawing.fullCode, '已取消使用', 'lifecycle-cancelled.png');
       addBatch('05.20261105', '未知图号');
       await scanner.scan();

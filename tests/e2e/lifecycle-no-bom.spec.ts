@@ -68,7 +68,9 @@ test('reconstructs five closed batches through the user interface without a BOM'
       await page.getByLabel('关联修正原因').fill('隔离资料核对');
       await page.screenshot({path:testInfo.outputPath('binding.png')});
       await page.getByRole('button',{name:'确认修正关联'}).click();
-      await expect(page.getByRole('button',{name:'改变产品所属'})).toBeVisible();
+      await expect(page.getByText('已关联外观版本',{exact:true})).toBeVisible();
+      await page.getByRole('button',{name:'改变产品所属'}).click();
+      await expect(page.getByLabel('关联外观版本').locator('option:checked')).toHaveText('核定外观');
     }
     await scan();
     await page.getByText(/生命周期扫描诊断/).click();
