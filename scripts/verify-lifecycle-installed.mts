@@ -1,6 +1,6 @@
 // Copied into the pinned application checkout after packaging. All fixture rows live on the disposable Windows runner.
 import assert from 'node:assert/strict';
-import {existsSync, mkdtempSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {_electron, expect, type Page} from '@playwright/test';
@@ -36,7 +36,8 @@ try {
     for(const window of app.windows()) if(await window.getByRole('navigation',{name:'主导航'}).isVisible().catch(()=>false)){page=window;return true;}
     return false;
   },{timeout:60000}).toBe(true);
-  assert.equal(await app.evaluate(({app})=>app.getPath('userData')),data);
+  const profile=JSON.parse(readFileSync(join(process.env.APPDATA!,'DrawingNumberPlanner','profile.json'),'utf8'));
+  assert.equal(resolve(profile.dataDir),resolve(data));
   const nav=page!.getByRole('navigation',{name:'主导航'});
   await nav.getByRole('button',{name:'PDF 文件中心',exact:true}).click();
   await page!.getByRole('button',{name:'扫描资料库',exact:true}).click();
