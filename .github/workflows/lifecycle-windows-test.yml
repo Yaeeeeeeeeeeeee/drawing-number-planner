@@ -1,0 +1,135 @@
+name: Verify lifecycle Windows installer 9a08dc0
+on:
+  push:
+    branches: [codex/lifecycle-9a08dc0-windows-test]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PLANNER_ACCEPTANCE_REVISION: 9a08dc0268032d567a90913ad5dabb8ac1e92d52
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9a08dc0268032d567a90913ad5dabb8ac1e92d52
+          fetch-depth: 0
+          persist-credentials: false
+          path: app-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Recover verified Windows runtime
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'stable-base.exe'
+          Invoke-WebRequest -Uri 'https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.2.0/DrawingNumberPlanner-1.2.0-Windows-x64-Setup.exe' -OutFile $installer
+          if ((Get-FileHash $installer).Hash.ToLowerInvariant() -ne '0803cafaa91d28f79c9e0bfd0b51d7956cdd9b672ad9d076d157cb6dbd307f38') { throw 'Runtime hash mismatch' }
+          $runtime = Join-Path (Get-Location).Path 'stable-runtime'
+          $p = Start-Process $installer -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',("/DIR=`"$runtime`"")) -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Runtime installation failed' }
+          foreach ($name in @('installation.id','unins000.exe','unins000.dat','unins000.msg')) {
+            $file = Join-Path $runtime $name
+            if (Test-Path $file) { Remove-Item -LiteralPath $file }
+          }
+      - name: Build the candidate
+        shell: pwsh
+        working-directory: app-source
+        run: |
+          if ((git rev-parse HEAD) -ne $env:PLANNER_ACCEPTANCE_REVISION) { throw 'Candidate SHA mismatch' }
+          npx --yes pnpm@11.25.0 install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE) { throw 'Dependency install failed' }
+          npx --yes pnpm@11.25.0 typecheck
+          if ($LASTEXITCODE) { throw 'Typecheck failed' }
+          npx --yes pnpm@11.25.0 build
+          if ($LASTEXITCODE) { throw 'Application build failed' }
+      - name: Assemble and compile standalone setup
+        shell: pwsh
+        run: |
+          node app-source/scripts/repack-comprehensive-windows.mjs app-source stable-runtime payload (Join-Path $env:RUNNER_TEMP 'stable-base.exe')
+          if ($LASTEXITCODE) { throw 'Payload verification failed' }
+          @'
+          import fs from 'node:fs';
+          import {inventory,verifyManifest} from './app-source/scripts/comprehensive-delivery-integrity.mjs';
+          const root='payload';
+          for(const name of ['验收说明.txt','先看这里-验收说明.txt']){
+            const path=root+'/'+name;
+            fs.writeFileSync(path,fs.readFileSync(path,'utf8').replace('升级前在原数据目录 backups 中建立迁移备份。失败会回滚事务，不会清空数据库。','升级前请主动备份原库，程序不会自动备份。升级失败会回滚事务。').replace('用backups中的迁移前planner.db备份替换原库','按回退流程使用升级前手动备份的 planner.db'));
+          }
+          const profile=root+'/upgrade-profile-verification.json';
+          const facts=JSON.parse(fs.readFileSync(profile,'utf8'));
+          facts.note='Verified Windows runtime reused. Backups are user-initiated.';
+          fs.writeFileSync(profile,JSON.stringify(facts,null,2));
+          const path=root+'/delivery-manifest.json';
+          const manifest=JSON.parse(fs.readFileSync(path,'utf8'));
+          manifest.files=inventory(root).filter(file=>file.path!=='delivery-manifest.json');
+          fs.writeFileSync(path,JSON.stringify(manifest,null,2));
+          verifyManifest(root,manifest);
+          '@ | Set-Content -Encoding utf8 prepare-candidate.mjs
+          node prepare-candidate.mjs
+          if ($LASTEXITCODE) { throw 'Manifest update failed' }
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --version=6.5.4 --yes --no-progress
+            if ($LASTEXITCODE) { throw 'Inno Setup installation failed' }
+          }
+          New-Item -ItemType Directory -Force installer | Out-Null
+          & $compiler '/DApplicationVersion=1.7.0' "/DPackageRoot=$((Resolve-Path payload).Path)" "/DInstallerOutput=$((Resolve-Path installer).Path)" app-source/scripts/comprehensive-windows-installer.iss
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+      - name: Install and verify the packaged candidate on Windows
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP '生命周期专项隔离安装'
+          $setup = (Resolve-Path 'installer/图号规划器-Windows-x64-安装包.exe').Path
+          $p = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',("/DIR=`"$destination`"")) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Candidate installation failed' }
+          $version = Get-Content -Raw (Join-Path $destination 'resources/app/acceptance-version.json') | ConvertFrom-Json
+          if ($version.revision -ne $env:PLANNER_ACCEPTANCE_REVISION -or $version.schemaVersion -ne 28 -or $version.bundledSample) { throw 'Installed identity mismatch' }
+          $payload = (Resolve-Path payload).Path
+          Get-ChildItem $payload -File -Recurse -Force | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($payload, $_.FullName)
+            $installed = Join-Path $destination $relative
+            if ((Get-FileHash $_.FullName).Hash -ne (Get-FileHash $installed).Hash) { throw "Installed file mismatch: $relative" }
+          }
+          $version | ConvertTo-Json | Set-Content -Encoding utf8 installer/installed-version.json
+          "INSTALLED_PLANNER=$destination" >> $env:GITHUB_ENV
+      - name: Verify installed Electron and isolated Schema 27 upgrade
+        shell: pwsh
+        working-directory: app-source
+        run: |
+          Push-Location (Resolve-Path node_modules/better-sqlite3)
+          npm run install
+          if ($LASTEXITCODE) { throw 'Windows Node ABI database binding setup failed' }
+          Pop-Location
+          node node_modules/vitest/vitest.mjs run tests/db/migrations-v28.test.ts tests/core/drawing-lifecycle-scan.test.ts
+          if ($LASTEXITCODE) { throw 'Windows migration or scan regression failed' }
+          Copy-Item ../ci/scripts/verify-lifecycle-installed.mts ./verify-lifecycle-installed.mts
+          node --import tsx verify-lifecycle-installed.mts
+          if ($LASTEXITCODE) { throw 'Installed application lifecycle verification failed' }
+      - name: Identify tested installer
+        shell: pwsh
+        run: |
+          $name = 'DrawingNumberPlanner-1.7.0-9a08dc0-Windows-x64-Setup.exe'
+          Rename-Item 'installer/图号规划器-Windows-x64-安装包.exe' $name
+          $hash = (Get-FileHash "installer/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding utf8 installer/SHA256SUMS.txt
+          "应用提交 $env:PLANNER_ACCEPTANCE_REVISION。Windows 10 1809 x64 或更高版本。直接运行 EXE，验收时请选择隔离数据库和隔离资料库。升级前按需要手动备份。" | Set-Content -Encoding utf8 installer/安装说明.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Windows-Setup-9a08dc0
+          path: installer/*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-evidence-9a08dc0
+          path: |
+            installer/*.json
+            installer/*.txt
+            installer/*.png
