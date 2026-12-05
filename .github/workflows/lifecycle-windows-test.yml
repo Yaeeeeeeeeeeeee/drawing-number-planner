@@ -102,10 +102,13 @@ jobs:
         shell: pwsh
         working-directory: app-source
         run: |
-          Push-Location (Resolve-Path node_modules/better-sqlite3)
-          npm run install
-          if ($LASTEXITCODE) { throw 'Windows Node ABI database binding setup failed' }
-          Pop-Location
+          node -e "new (require('better-sqlite3'))(':memory:').close()"
+          if ($LASTEXITCODE) {
+            Push-Location (Resolve-Path node_modules/better-sqlite3)
+            npm run build-release
+            if ($LASTEXITCODE) { throw 'Windows Node ABI database binding setup failed' }
+            Pop-Location
+          }
           node node_modules/vitest/vitest.mjs run tests/db/migrations-v28.test.ts tests/core/drawing-lifecycle-scan.test.ts
           if ($LASTEXITCODE) { throw 'Windows migration or scan regression failed' }
           Copy-Item ../ci/scripts/verify-lifecycle-installed.mts ./verify-lifecycle-installed.mts
