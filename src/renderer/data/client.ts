@@ -65,6 +65,7 @@ export interface DrawingBomUsageView {
 }
 export interface DrawingDetailView extends DrawingView {
   lifecycle?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView;
+  batchFacts?: ReturnType<import("../../core/files/material-batch-service.js").MaterialBatchService["getDrawingBatchFacts"]>;
   firstOccurrenceBatch?:{id:number;name:string}|null;firstBatchAmbiguous?:boolean;
   firstBom?:{id:number;productId:number;versionNumber:number;businessDate:string|null;model:string}|null;
   fileObservation?: import('../../core/files/drawing-file-observation.js').DrawingFileObservation;

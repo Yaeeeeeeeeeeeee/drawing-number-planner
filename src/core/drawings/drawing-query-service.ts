@@ -80,7 +80,8 @@ export class DrawingQueryService {
     if (!drawing) throw new DrawingQueryError('NOT_FOUND', '图号记录不存在');
     const observe=(files:typeof drawing.sourceFiles)=>this.workspaceRoot?files.map(file=>{const fact=inspectIndexedPdfPresence(this.workspaceRoot!(),file);return{...file,indexedIsPresent:file.isPresent,isPresent:fact.status==='present'||fact.status==='index-stale',presenceStatus:fact.status,presenceMessage:fact.message};}):files;
     const lifecycle = this.lifecycle.read(drawing.origin,Math.abs(drawing.id),pdfWorkspaceKey(this.workspaceRoot?.()??null));
-    return { ...drawing,lifecycle,versionStatus:lifecycle.state,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
+    const batchFacts = drawing.deletedAt ? [] : this.batches.getDrawingBatchFacts(drawing.origin,Math.abs(drawing.id),drawing.productId);
+    return { ...drawing,batchFacts,lifecycle,versionStatus:lifecycle.state,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
   }
 
   private observeFiles(drawing: ReturnType<DrawingRepository['getDetail']> & {}): DrawingFileObservation {

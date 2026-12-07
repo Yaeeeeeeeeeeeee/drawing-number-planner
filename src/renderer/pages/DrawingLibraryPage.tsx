@@ -580,6 +580,21 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
   const latest = lifecycle?.latest;
   const state = lifecycle?.state;
   return <section className="drawing-detail-group"><h3>03 批次使用记录</h3>
+    <h4>已识别的 03 批次</h4>
+    {drawing.batchFacts?.length ? <ul role="list" aria-label="已识别的 03 批次" className="drawing-lifecycle-timeline">
+      {drawing.batchFacts.map(batch => <li key={batch.id}>
+        <strong>{batch.name}</strong>
+        <div>{batch.productDirectory}</div>
+        {batch.sequenceNumber != null && <span>序号 {batch.sequenceNumber} </span>}
+        {batch.businessDate && <time dateTime={batch.businessDate}>{batch.businessDate}</time>}
+        {batch.productConflict && <p>资料批次与图号的产品归属不一致，待核对</p>}
+        {batch.orderUncertain && <p>批次顺序待核对</p>}
+        <details><summary>{batch.files.length} 份定稿 PDF</summary>
+          <ul>{batch.files.map(file => <li key={file.pdfIndexId}>{file.relativePath}</li>)}</ul>
+        </details>
+      </li>)}
+    </ul> : <p className="muted-text">暂无可展示的 03 定稿索引</p>}
+    <h4>生命周期判定</h4>
     <dl className="drawing-business-summary">
       <div><dt>版本状态</dt><dd><DrawingVersionBadge state={state}/></dd></div>
       {latest && state === 'current' && <div><dt>当前有效批次</dt><dd>{latest.batchName}</dd></div>}
@@ -605,7 +620,7 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
           );
         })}
       </ol>
-    ) : <p className="muted-text">暂无批次使用记录</p>}
+    ) : <p className="muted-text">暂未生成生命周期事件</p>}
     {Boolean(lifecycle?.anomalies?.length || lifecycle?.systemEvents?.length) && <ol className="drawing-lifecycle-timeline" aria-label="系统操作与异常" role="list">
       {[
         ...(lifecycle?.anomalies ?? []).map(event => ({
