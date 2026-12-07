@@ -60,17 +60,27 @@ export function inferColorZeroUsage(facts: readonly ColorPresence[], manual?: Co
   const observed = positiveColors.size > 1 ? 'shared'
     : positiveColors.has('white') && (absentColors.has('black') || absentColors.has('gray'))
       ? 'white-only' : undefined;
+  const contradictoryEvidence = [...positiveColors].some(color=>absentColors.has(color));
   const manualConflict = (manual === 'white-only' && nonWhiteSeen)
     || (manual === 'shared' && observed === 'white-only');
-  const judgment: LifecycleJudgmentStatus = manualConflict ? 'confirmation-required'
+  const judgment: LifecycleJudgmentStatus = manualConflict || contradictoryEvidence ? 'confirmation-required'
     : observed || manual ? 'determined' : 'undetermined';
-  return { usage: manualConflict ? manual : manual ?? observed, judgment, manualConflict,
+  return { usage: manual ?? (contradictoryEvidence ? undefined : observed), judgment, manualConflict, contradictoryEvidence,
     positiveColors: [...positiveColors], comparableAbsentColors: [...absentColors] };
+}
+
+/** Input supplied by an independently verified caller. Absence is a diagnostic until stage 3. */
+export interface BatchIntegrityEvidence {
+  traversal: 'complete' | 'incomplete' | 'unknown';
+  materialMode: 'complete-set' | 'changes-only' | 'undetermined';
+  unresolvedFiles: number | null;
+  present: boolean | null;
 }
 
 export interface OrderedBatchInput {
   batchId: string;
   codes: readonly string[];
+  integrity?: BatchIntegrityEvidence;
 }
 
 export interface LifecycleGroupComparison {
@@ -111,7 +121,7 @@ export function compareOrderedLifecycleBatches(batches: readonly OrderedBatchInp
   const comparisons: LifecycleGroupComparison[] = [];
   const invalid: Array<{ batchId: string; codes: string[] }> = [];
   const replacedCodes = new Set<string>();
-  const batchCounts: Array<{ batchId: string; uniqueCodes: number; multiVersionGroups: number }> = [];
+  const batchCounts: Array<{ batchId: string; uniqueCodes: number; multiVersionGroups: number; integrity: BatchIntegrityEvidence | null }> = [];
   let previous = groupLifecycleCodes([]);
   for (const [index, batch] of batches.entries()) {
     const current = groupLifecycleCodes(batch.codes);
@@ -119,7 +129,7 @@ export function compareOrderedLifecycleBatches(batches: readonly OrderedBatchInp
     const groups = [...current.groups.values()];
     batchCounts.push({ batchId: batch.batchId,
       uniqueCodes: groups.reduce((count, group) => count + group.length, 0),
-      multiVersionGroups: groups.filter(group => group.length > 1).length });
+      multiVersionGroups: groups.filter(group => group.length > 1).length, integrity:batch.integrity ?? null });
 
 
     for (const prefix of new Set([...previous.groups.keys(), ...current.groups.keys()])) {

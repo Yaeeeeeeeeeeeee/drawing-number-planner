@@ -382,3 +382,66 @@ describe('V5 explicit force release API',()=>{
     }finally{await app.close();}
   });
 });
+
+it('publishes V3 evidence on detail without changing version status, drawing status or associations',async()=>{
+  const planned=seedPlannedDrawing(db);
+  const historical=seedHistoricalDrawing(db);
+  db.exec("insert into dictionary_items(type,code,name,status,created_at) values ('appearance','02','2号外观','active','2026-01-01')");
+  db.exec("update products set default_appearance_id=(select id from dictionary_items where type='appearance' and code='02')");
+  const app=Fastify();
+  registerDrawingRoutes(app,new DrawingQueryService(db));
+  const before=db.serialize();
+  try {
+    const result=await app.inject({method:'GET',url:'/api/drawings/'+planned.id});
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toMatchObject({status:'reserved',versionStatus:'pending',v3Evidence:{
+      code:{appearanceCode:'01',colorCode:'0',prefix:'02.0209.010.0401'},defaultAppearance:'02',
+      judgment:'confirmation-required',issues:['default-appearance-mismatch'],observedAppearanceCodes:['01'],
+    }});
+    const unassigned=await app.inject({method:'GET',url:'/api/drawings/'+(-historical)});
+    expect(unassigned.json()).toMatchObject({v3Evidence:{productId:null,judgment:'undetermined'}});
+    expect(db.serialize()).toEqual(before);
+  } finally {await app.close();}
+});
+
+it('retains indexed 03 facts and flags a directory owner that conflicts with planning',async()=>{
+  const {id}=seedPlannedDrawing(db);
+  db.exec(`insert into products (sku,brand_id,product_size_id,default_appearance_id,model,product_category,status,created_at)
+    select 'OTHER',brand_id,product_size_id,default_appearance_id,'M','C','active',created_at from products where sku='SKU'`);
+  const batchPath='C\\OTHER-M\\03.量产后的变更文件（已量产的产品看最新日期）\\01.20260501（黑色）';
+  const batchId=db.prepare(`insert into material_batches
+    (relative_path,product_directory,product_id,name,sequence_number,business_date,recognition_status,first_seen_at,last_seen_at)
+    values(?,'C\\OTHER-M',(select id from products where sku='OTHER'),'01.20260501（黑色）',1,'2026-05-01','recognized','x','x')`)
+    .run(batchPath).lastInsertRowid;
+  const path=batchPath+'\\定稿.pdf';
+  db.prepare(`insert into pdf_files
+    (relative_path,path_key,file_name,drawing_id,material_batch_id,match_status,detected_codes_json,conversion_type,size_bytes,modified_at,scanned_at)
+    values (?,lower(?),'定稿.pdf',?,?,'matched','[]','outlined',1,'x','x')`).run(path,path,id,batchId);
+  const detail=new DrawingQueryService(db).get(id);
+  expect(detail.batchFacts).toHaveLength(1);
+  expect(detail.v3Evidence).toMatchObject({productId:null,judgment:'confirmation-required',
+    issues:expect.arrayContaining(['multiple-product-identities','directory-product-conflict']),
+  });
+});
+
+it('reads positive color-zero evidence across different versions of the same prefix',()=>{
+  const {id}=seedPlannedDrawing(db);
+  const historical=seedHistoricalDrawing(db);
+  const productId=db.prepare('select id from products').pluck().get();
+  const batch=db.prepare(`insert into material_batches
+    (relative_path,product_directory,product_id,name,sequence_number,business_date,recognition_status,first_seen_at,last_seen_at)
+    values(?,'C\\SKU-M',?,?,?,'2026-05-01','recognized','x','x')`);
+  const file=db.prepare(`insert into pdf_files
+    (relative_path,path_key,file_name,drawing_id,historical_drawing_id,material_batch_id,match_status,detected_codes_json,conversion_type,size_bytes,modified_at,scanned_at)
+    values (?,lower(?),'定稿.pdf',?,?,?,'matched','[]','outlined',1,'x','x')`);
+  for(const [sequence,name,planned,history] of [[1,'01.20260501（白色）',id,null],[2,'02.20260503（黑色）',null,historical]] as const){
+    const folder='C\\SKU-M\\03.量产后的变更文件（已量产的产品看最新日期）\\'+name;
+    const {lastInsertRowid}=batch.run(folder,productId,name,sequence);
+    file.run(folder+'\\定稿.pdf',folder+'\\定稿.pdf',planned,history,lastInsertRowid);
+  }
+  const before=db.serialize();
+  const detail=new DrawingQueryService(db).get(id);
+  expect(detail.batchFacts).toHaveLength(1);
+  expect(detail.v3Evidence?.colorZeroUsage).toMatchObject({usage:'shared',judgment:'determined'});
+  expect(db.serialize()).toEqual(before);
+});

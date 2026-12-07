@@ -44,7 +44,7 @@ describe('isolated lifecycle code and grouping', () => {
       .toEqual([[[A],[A,B]],[[A,B],[]]]);
     expect(comparisons.filter(row=>row.kind==='continued')).toHaveLength(2);
     expect(invalid).toEqual([{batchId:'2',codes:['bad']}]);
-    expect(batchCounts[1]).toEqual({batchId:'2',uniqueCodes:3,multiVersionGroups:1});
+    expect(batchCounts[1]).toEqual({batchId:'2',uniqueCodes:3,multiVersionGroups:1,integrity:null});
   });
 
   it('reports only possible absence across distinct prefixes and rejects duplicate batch IDs', () => {
@@ -84,4 +84,23 @@ describe('batch color evidence', () => {
     expect(inferColorZeroUsage([{...whiteFact,range:resolveBatchColorRange('01.白色+黑色')}]))
       .toMatchObject({judgment:'undetermined'});
   });
+});
+
+it('requires confirmation when positive and independently comparable absence evidence disagree', () => {
+  const range = resolveBatchColorRange('黑色');
+  const evidence = inferColorZeroUsage([
+    {batchId:'a',range,present:true},
+    {batchId:'b',range,present:false,comparableAbsence:true},
+    {batchId:'c',range:resolveBatchColorRange('白色'),present:true},
+  ]);
+  expect(evidence).toMatchObject({judgment:'confirmation-required',contradictoryEvidence:true,usage:undefined});
+});
+
+it('carries incomplete evidence into diagnostics without choosing an integrity threshold', () => {
+  const integrity={traversal:'incomplete',materialMode:'undetermined',unresolvedFiles:1,present:null} as const;
+  const result=compareOrderedLifecycleBatches([
+    {batchId:'1',codes:['02.0701.010.0401001']},{batchId:'2',codes:[],integrity},
+  ]);
+  expect(result.batchCounts[1]).toMatchObject({integrity,uniqueCodes:0});
+  expect(result.comparisons.at(-1)?.kind).toBe('possible-absence');
 });

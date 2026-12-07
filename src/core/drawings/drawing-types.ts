@@ -105,6 +105,7 @@ export interface DrawingNavigationBatch extends MaterialBatchView {
 
 export interface DrawingDetailRecord extends DrawingRecord {
   lifecycle?: DrawingLifecycleView;
+  v3Evidence?: ReturnType<typeof import('./drawing-lifecycle-v3-evidence.js').readV3DrawingEvidence>;
   batchFacts?: ReturnType<import("../files/material-batch-service.js").MaterialBatchService["getDrawingBatchFacts"]>;
   firstOccurrenceBatch?: {id:number;name:string}|null;
   firstBatchAmbiguous?: boolean;

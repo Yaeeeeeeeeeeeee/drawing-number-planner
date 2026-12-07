@@ -1,3 +1,4 @@
+import { readV3DrawingEvidence } from './drawing-lifecycle-v3-evidence.js';
 import { DrawingLifecycleStore } from './drawing-lifecycle-store.js';
 import { pdfWorkspaceKey } from '../files/pdf-management.js';
 import {observeDrawingFiles,resolveObservedPath,type DrawingFileObservation,type ObservationIndex,type ObservedBatch} from '../files/drawing-file-observation.js';
@@ -81,7 +82,8 @@ export class DrawingQueryService {
     const observe=(files:typeof drawing.sourceFiles)=>this.workspaceRoot?files.map(file=>{const fact=inspectIndexedPdfPresence(this.workspaceRoot!(),file);return{...file,indexedIsPresent:file.isPresent,isPresent:fact.status==='present'||fact.status==='index-stale',presenceStatus:fact.status,presenceMessage:fact.message};}):files;
     const lifecycle = this.lifecycle.read(drawing.origin,Math.abs(drawing.id),pdfWorkspaceKey(this.workspaceRoot?.()??null));
     const batchFacts = drawing.deletedAt ? [] : this.batches.getDrawingBatchFacts(drawing.origin,Math.abs(drawing.id),drawing.productId);
-    return { ...drawing,batchFacts,lifecycle,versionStatus:lifecycle.state,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
+    const v3Evidence = drawing.deletedAt ? undefined : readV3DrawingEvidence(this.database,drawing,this.batches,batchFacts);
+    return { ...drawing,batchFacts,v3Evidence,lifecycle,versionStatus:lifecycle.state,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
   }
 
   private observeFiles(drawing: ReturnType<DrawingRepository['getDetail']> & {}): DrawingFileObservation {
