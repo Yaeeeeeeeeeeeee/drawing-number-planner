@@ -45,6 +45,7 @@ try {
   if(await details.getAttribute('aria-expanded')!=='true') await details.click();
   await page!.getByText(/生命周期扫描诊断/).click({timeout:60000});
   await page!.screenshot({path:join(out,'native-scan.png')});
+  if (!await nav.isVisible()) await page!.getByRole('button',{name:'展开导航',exact:true}).click();
   await nav.getByRole('button',{name:'图号库',exact:true}).click();
   await page!.getByRole('button',{name:fixture.a,exact:true}).click();
   await expect(page!.getByText('重新投入使用',{exact:true})).toBeVisible();
