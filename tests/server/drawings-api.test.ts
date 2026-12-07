@@ -445,3 +445,37 @@ it('reads positive color-zero evidence across different versions of the same pre
   expect(detail.v3Evidence?.colorZeroUsage).toMatchObject({usage:'shared',judgment:'determined'});
   expect(db.serialize()).toEqual(before);
 });
+
+it('keeps both encoded appearances distinct and flags unknown and conflicting explicit appearance evidence', () => {
+  const {id} = seedPlannedDrawing(db);
+  const second = seedHistoricalDrawing(db);
+  const unknown = Number(db.prepare(`insert into historical_drawing_numbers
+    (full_code,brand_code,product_size_code,appearance_code,color_code,main_category_code,project_item_code,sequence,first_seen_at,last_seen_at)
+    values ('02.0209.990.0401008','02','0209','99','0','04','01',8,'x','x')`).run().lastInsertRowid);
+  db.exec(`insert into dictionary_items(type,code,name,status,created_at) values ('appearance','02','2号外观','active','x');
+    update historical_drawing_numbers set full_code='02.0209.020.0401007',appearance_code='02' where id=${second}`);
+  const version = db.prepare(`insert into product_appearance_versions
+    (product_id,version_number,appearance_id,label,status,created_at)
+    select p.id,2,a.id,'Second','current','x' from products p,dictionary_items a where a.type='appearance' and a.code='02'`)
+    .run().lastInsertRowid;
+  const bind = db.prepare(`insert into drawing_appearance_bindings
+    (origin,record_id,product_id,appearance_version_id,source,revision,updated_at)
+    values(?,?,(select id from products),?,'planning',1,'x')`);
+  bind.run('historical',second,version);
+  bind.run('historical',unknown,version);
+  bind.run('planned',id,version);
+  const before = db.serialize();
+  const service = new DrawingQueryService(db);
+  expect(service.get(id).v3Evidence).toMatchObject({code:{appearanceCode:'01'},observedAppearanceCodes:['01','02'],
+    issues:expect.arrayContaining(['confirmed-appearance-code-conflict']),judgment:'confirmation-required'});
+  expect(service.get(-second).v3Evidence).toMatchObject({code:{appearanceCode:'02'},observedAppearanceCodes:['01','02'],
+    issues:['default-appearance-mismatch'],judgment:'confirmation-required'});
+  expect(service.get(-unknown).v3Evidence).toMatchObject({code:{appearanceCode:'99'},
+    gaps:['appearance-code-unverified'],judgment:'confirmation-required'});
+  db.prepare("delete from drawing_appearance_bindings where origin='historical' and record_id=?").run(unknown);
+  const withoutUnknownBinding = db.serialize();
+  expect(service.get(-unknown).v3Evidence).toMatchObject({gaps:expect.arrayContaining(['appearance-code-unverified']),
+    judgment:'undetermined'});
+  expect(db.serialize()).toEqual(withoutUnknownBinding);
+  expect(withoutUnknownBinding).not.toEqual(before);
+});

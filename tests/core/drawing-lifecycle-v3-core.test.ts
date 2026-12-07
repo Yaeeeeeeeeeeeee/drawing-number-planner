@@ -10,6 +10,12 @@ const B = '02.0205.010.0325002';
 const BLACK = '02.0205.011.0325001';
 const WHITE = resolveBatchColorRange('02.白色');
 const BLACK_RANGE = resolveBatchColorRange('01.黑色');
+const integrity = {traversal:'complete', materialMode:'complete-set', unresolvedFiles:0, present:true} as const;
+const batch = (batchId: string, codes: string[], batchName = '首批大货') => ({batchId,codes,batchName,integrity});
+const confirmed = {appearance:'determined'} as const;
+const aPrefix = A.slice(0,-3);
+const blackPrefix = BLACK.slice(0,-3);
+const known = {[aPrefix]:confirmed,[blackPrefix]:confirmed};
 
 describe('isolated lifecycle code and grouping', () => {
   it('reuses drawing code shape and extracts the complete color-aware prefix', () => {
@@ -27,8 +33,9 @@ describe('isolated lifecycle code and grouping', () => {
 
   it('reports replacement and subsequent restoration without ordering by drawing sequence', () => {
     const {comparisons} = compareOrderedLifecycleBatches([
-      {batchId:'1',codes:[A]},{batchId:'2',codes:[B]},{batchId:'3',codes:[A]},
-    ]);
+      batch('1',[A]),batch('2',[B]),batch('3',[A]),
+    ],known);
+    expect(comparisons.map(row=>row.judgment)).toEqual(Array(3).fill('determined'));
     expect(comparisons.map(({kind,previous,current})=>[kind,previous,current])).toEqual([
       ['appeared',[],[A]],['replacement',[A],[B]],['restoration',[B],[A]],
     ]);
@@ -61,7 +68,7 @@ describe('batch color evidence', () => {
     expect(BLACK_RANGE).toEqual({kind:'explicit',colors:['black']});
     expect(resolveBatchColorRange('02.白色三批+黑色首批（20240618）')).toEqual({kind:'explicit',colors:['white','black']});
     expect(resolveBatchColorRange('02.20250304')).toEqual({kind:'all'});
-    for (const n of ['02.红色','02.黑色待定','02.白色（不含黑色）']) {
+    for (const n of ['02.红色','02.黑色待定','02.白色（不含黑色）','02.珍珠白','02.枪灰色','02.20250101（BLACK）','02.白色或黑色','02.深灰色']) {
       expect(resolveBatchColorRange(n)).toEqual({kind:'uncertain'});
     }
   });
@@ -103,4 +110,74 @@ it('carries incomplete evidence into diagnostics without choosing an integrity t
   ]);
   expect(result.batchCounts[1]).toMatchObject({integrity,uniqueCodes:0});
   expect(result.comparisons.at(-1)?.kind).toBe('possible-absence');
+});
+
+
+it('keeps incomplete absence diagnostic and recovers against the last qualified version across the gap', () => {
+  const {comparisons}=compareOrderedLifecycleBatches([
+    batch('1',[A]),batch('2',[B]),
+    {...batch('3',[]),integrity:{...integrity,traversal:'incomplete'}},
+    batch('4',[A]),
+  ],known);
+  expect(comparisons[2]).toMatchObject({kind:'possible-absence',judgment:'undetermined',
+    reasons:expect.arrayContaining(['batch-readability-unverified','empty-batch-requires-confirmation','absence-diagnostic-only'])});
+  expect(comparisons[3]).toMatchObject({kind:'restoration',judgment:'determined',previousBatchId:'2',previous:[B]});
+});
+
+it('isolates unresolved conflict across the recovery and lets another group progress', () => {
+  const blackNext = BLACK.slice(0,-3)+'002';
+  const {comparisons}=compareOrderedLifecycleBatches([
+    batch('1',[A,BLACK]),batch('2',[B,BLACK]),batch('3',[A,B,BLACK]),batch('4',[BLACK]),
+    batch('5',[A,blackNext]),
+  ],known);
+  expect(comparisons.find(row=>row.batchId==='5' && row.prefix===aPrefix)).toMatchObject({
+    kind:'restoration',judgment:'confirmation-required',previous:[B],reasons:['group-version-conflict'],
+  });
+  expect(comparisons.find(row=>row.batchId==='5' && row.prefix===blackPrefix)).toMatchObject({
+    kind:'replacement',judgment:'determined',
+  });
+});
+
+it('keeps an incompletely traversed positive replacement provisional without advancing version history', () => {
+  const {comparisons}=compareOrderedLifecycleBatches([
+    batch('1',[A]),{...batch('2',[B]),integrity:{...integrity,traversal:'incomplete'}},batch('3',[A]),
+  ],known);
+  expect(comparisons[1]).toMatchObject({kind:'replacement',judgment:'undetermined',reasons:['batch-readability-unverified']});
+  expect(comparisons[2]).toMatchObject({kind:'continued',judgment:'determined',previousBatchId:'1'});
+});
+
+it('flags missing in an out-of-scope color or changes-only batch and suspends uncertain positive replacements', () => {
+  const blackNext = BLACK.slice(0,-3)+'002';
+  const {comparisons}=compareOrderedLifecycleBatches([
+    batch('1',[BLACK],'黑色'),{...batch('2',[A],'白色'),integrity:{...integrity,materialMode:'changes-only'}},
+    batch('3',[blackNext],'浅黑色'),batch('4',[blackNext],'黑色'),
+  ],known);
+  expect(comparisons.find(row=>row.batchId==='2' && row.prefix===blackPrefix)).toMatchObject({
+    kind:'possible-absence',judgment:'undetermined',reasons:['outside-color-scope','absence-mode-unverified','absence-diagnostic-only'],
+  });
+  expect(comparisons.find(row=>row.batchId==='3' && row.prefix===blackPrefix)).toMatchObject({
+    kind:'replacement',judgment:'undetermined',reasons:['color-scope-unverified'],
+  });
+  expect(comparisons.at(-1)).toMatchObject({kind:'replacement',judgment:'determined',previousBatchId:'1'});
+});
+
+it('requires appearance evidence and defers color-zero absence in a different single-color scope', () => {
+  const {comparisons}=compareOrderedLifecycleBatches([
+    batch('1',[A],'白色'),batch('2',[BLACK],'黑色'),
+  ],{[aPrefix]:confirmed});
+  expect(comparisons.find(row=>row.batchId==='2' && row.prefix===aPrefix)).toMatchObject({
+    kind:'possible-absence',judgment:'undetermined',reasons:['color-scope-unverified','absence-diagnostic-only'],
+  });
+  expect(comparisons.at(-1)).toMatchObject({judgment:'undetermined',reasons:['appearance-unverified']});
+  const conflicting=compareOrderedLifecycleBatches([batch('1',[A])],{[aPrefix]:{appearance:'confirmation-required'}});
+  expect(conflicting.comparisons[0]).toMatchObject({judgment:'confirmation-required',reasons:['appearance-conflict']});
+});
+
+it('does not qualify a replacement when the material mode or earlier traversal is unverified', () => {
+  const modeUnknown = {...batch('2',[B]),integrity:{...integrity,materialMode:'undetermined' as const}};
+  const priorIncomplete = {...batch('1',[A]),integrity:{...integrity,present:null}};
+  expect(compareOrderedLifecycleBatches([batch('1',[A]),modeUnknown],known).comparisons[1])
+    .toMatchObject({kind:'replacement',judgment:'undetermined',reasons:['batch-material-mode-unverified']});
+  expect(compareOrderedLifecycleBatches([priorIncomplete,batch('2',[B])],known).comparisons[1])
+    .toMatchObject({kind:'replacement',judgment:'undetermined',reasons:['prior-batch-unverified']});
 });

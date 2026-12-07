@@ -37,6 +37,8 @@ export function readV3DrawingEvidence(db: PlannerDatabase, drawing: DrawingRecor
     left join dictionary_items appearance on appearance.id=p.default_appearance_id
     where p.id=? and p.deleted_at is null`);
   if (!code) gaps.add('invalid-drawing-code');
+  const knownAppearance = db.prepare("select 1 from dictionary_items where type='appearance' and code=?");
+  if (!code || !knownAppearance.get(code.appearanceCode)) gaps.add('appearance-code-unverified');
 
   const directoryEvidence = facts.map(fact => {
     const owner = findBatchProduct(db,parseProductDirectory(fact.productDirectory));
@@ -54,7 +56,9 @@ export function readV3DrawingEvidence(db: PlannerDatabase, drawing: DrawingRecor
     .all(drawing.fullCode,drawing.fullCode) as Array<{origin:'planned'|'historical';id:number}>;
   for (const other of sameCodeRecords) {
     if (other.origin===drawing.origin && other.id===Math.abs(drawing.id)) continue;
-    for (const item of getDrawingProductEvidence(db,other.origin,other.id)) productIds.add(item.productId);
+    const otherEvidence = getDrawingProductEvidence(db,other.origin,other.id);
+    evidence.push(...otherEvidence);
+    for (const item of otherEvidence) productIds.add(item.productId);
     for (const fact of batches.getDrawingBatchFacts(other.origin,other.id,null)) {
       const owner = findBatchProduct(db,parseProductDirectory(fact.productDirectory));
       const entry = owner.productId===null ? undefined : getProfile.get(owner.productId) as ProductProfile|undefined;
@@ -73,14 +77,18 @@ export function readV3DrawingEvidence(db: PlannerDatabase, drawing: DrawingRecor
   const defaultAppearance = profile?.defaultAppearance ?? null;
   if (code && defaultAppearance && code.appearanceCode!==defaultAppearance) issues.add('default-appearance-mismatch');
 
-  const trustedAppearance = db.prepare(`select dictionary.code as code,version.status from product_appearance_versions version
-    left join dictionary_items dictionary on dictionary.id=version.appearance_id where version.id=?`);
+  const trustedAppearance = db.prepare(`select dictionary.code,version.status,version.product_id as productId
+    from product_appearance_versions version
+    left join dictionary_items dictionary on dictionary.id=version.appearance_id and dictionary.type='appearance'
+    where version.id=?`);
   for (const item of evidence) {
     if (item.appearanceVersionId===null) continue;
-    const version = trustedAppearance.get(item.appearanceVersionId) as {code:string|null;status:string}|undefined;
-    if (version?.status!=='draft' && version?.code && code && version.code!==code.appearanceCode) {
-      issues.add('confirmed-appearance-code-conflict');
-    }
+    const version = trustedAppearance.get(item.appearanceVersionId) as
+      {code:string|null;status:string;productId:number}|undefined;
+    if (version?.status==='draft') continue;
+    if (!version?.code) gaps.add('explicit-appearance-code-unverified');
+    if (version && canonical(version.productId)!==item.productId) issues.add('explicit-appearance-product-conflict');
+    if (version?.code && code && version.code!==code.appearanceCode) issues.add('confirmed-appearance-code-conflict');
   }
 
   const color = code ? classifyLifecycleDrawingColor(code) : 'unknown';
@@ -123,9 +131,9 @@ export function readV3DrawingEvidence(db: PlannerDatabase, drawing: DrawingRecor
       .pluck().all(prefix+'*',productId,prefix+'*',productId) as string[];
     for (const fullCode of assigned) {
       const parsed = parseLifecycleDrawingCode(fullCode);
-      if (parsed) appearanceCodes.add(parsed.appearanceCode);
+      if (parsed && knownAppearance.get(parsed.appearanceCode)) appearanceCodes.add(parsed.appearanceCode);
     }
-    if (code && !issues.has('drawing-product-code-conflict')) appearanceCodes.add(code.appearanceCode);
+    if (code && !gaps.has('appearance-code-unverified') && !issues.has('drawing-product-code-conflict')) appearanceCodes.add(code.appearanceCode);
   }
   const judgment: LifecycleJudgmentStatus = issues.size ? 'confirmation-required'
     : gaps.size ? 'undetermined' : 'determined';
