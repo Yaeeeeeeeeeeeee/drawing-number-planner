@@ -1,3 +1,4 @@
+import { CURRENT_SCHEMA_VERSION } from '../../src/db/migrations';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1565,9 +1566,9 @@ describe('database migrations', () => {
 
   it('rejects databases above the latest supported schema version', () => {
     const database = createV6Database();
-    database.prepare('insert into schema_migrations (version, applied_at) values (30, ?)').run('2026-09-01T00:00:00.000Z');
+    database.prepare('insert into schema_migrations (version, applied_at) values (?, ?)').run(CURRENT_SCHEMA_VERSION+1,'2026-09-01T00:00:00.000Z');
 
     expect(() => migrateDatabase(database, { databaseExists: true, createBackup: vi.fn() }))
-      .toThrow('数据库版本 30 高于当前软件支持的版本 29');
+      .toThrow(`数据库版本 ${CURRENT_SCHEMA_VERSION+1} 高于当前软件支持的版本 ${CURRENT_SCHEMA_VERSION}`);
   });
 });

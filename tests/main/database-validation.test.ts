@@ -1,3 +1,4 @@
+import { CURRENT_SCHEMA_VERSION } from '../../src/db/migrations';
 // @vitest-environment node
 import Database from 'better-sqlite3';
 import {afterEach, expect, it} from 'vitest';
@@ -66,5 +67,5 @@ it.each(['unique', 'partial-predicate', 'foreign-key', 'trigger'])('rejects miss
 
 it('accepts schema 29 and rejects a future schema 30 without changing the selected database',()=>{
   const {file}=fixture(),original=readFileSync(file);validateProductionDatabase(file);expect(readFileSync(file).equals(original)).toBe(true);
-  const db=new Database(file);db.prepare('insert into schema_migrations values(30,?)').run('future');db.close();const future=readFileSync(file);expect(()=>validateProductionDatabase(file)).toThrow(/30.*最高29/);expect(readFileSync(file).equals(future)).toBe(true);
+  const db=new Database(file);db.prepare('insert into schema_migrations values(?,?)').run(CURRENT_SCHEMA_VERSION+1,'future');db.close();const future=readFileSync(file);expect(()=>validateProductionDatabase(file)).toThrow(new RegExp(`${CURRENT_SCHEMA_VERSION+1}.*最高${CURRENT_SCHEMA_VERSION}`));expect(readFileSync(file).equals(future)).toBe(true);
 });
