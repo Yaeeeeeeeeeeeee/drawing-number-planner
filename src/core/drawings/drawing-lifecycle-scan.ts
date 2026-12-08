@@ -266,10 +266,11 @@ export function reconcileDrawingLifecycleScan(
         qualified.push({...batch,drawings:members.map(m=>m.drawing),
           fingerprint:digest([batch.fingerprint,members.map(m=>[m.path,m.hash,m.drawing.id,m.drawing.origin])])});
       }
-      if (qualified.length) lifecycle.observe(workspace,scope,qualified,time,{complete:true,strict:true});
-      if (newest.hasUnresolvedFile && acceptsColor(newest.range,color,false,shared)) {
+      if (newest.hasUnresolvedFile && scopes.includes(scope) && acceptsColor(newest.range,color,false,shared)) {
         lifecycle.flagScope(workspace,scope,'最新批次存在无法确认的定稿文件',time);
+        continue;
       }
+      if (qualified.length) lifecycle.observe(workspace,scope,qualified,time,{complete:true,strict:true});
     }
   }
   for (const directoryPath of directoryPaths) {
