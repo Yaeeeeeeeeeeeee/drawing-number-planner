@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import type {PlannerDatabase} from '../../db/database.js';
 import {resolveCanonicalProductId} from '../products/appearance-identity.js';
 import {DrawingAssociationError,type DrawingAssociationTarget} from './drawing-association-service.js';
+import {isHistoricalDrawingAwaitingFirstUse} from './drawing-lifecycle-warning.js';
 export type DrawingReuseInput=DrawingAssociationTarget&{reason:string};
 export interface DrawingReusePreview extends DrawingReuseInput { fingerprint:string; fullCode:string; versionLabel:string }
 export class DrawingReuseService {
@@ -14,7 +15,9 @@ export class DrawingReuseService {
   const productId=resolveCanonicalProductId(this.db,input.productId);
   const version=this.db.prepare(`select version.* from product_appearance_versions version join products product on product.id=version.product_id join dictionary_items appearance on appearance.id=version.appearance_id where version.id=? and version.product_id=? and product.deleted_at is null and product.status='active' and appearance.type='appearance' and appearance.status='active' and appearance.deleted_at is null`).get(input.appearanceVersionId,productId) as {label:string}|undefined;
   // Reuse requires confirmed attribution, and cannot invent permission to share across products.
-  if(!record||!binding||!version||resolveCanonicalProductId(this.db,binding.product_id)!==productId||!['reserved','active'].includes(record.status))throw new DrawingAssociationError('INVALID_REUSE','仅可将已确认归属且有效占号的图号沿用到同一产品的有效外观版本');
+  const occupiesNumber = record && (['reserved','active'].includes(record.status)
+    || (origin==='historical' && isHistoricalDrawingAwaitingFirstUse(this.db,id,record.status)));
+  if(!record||!binding||!version||resolveCanonicalProductId(this.db,binding.product_id)!==productId||!occupiesNumber)throw new DrawingAssociationError('INVALID_REUSE','仅可将已确认归属且有效占号的图号沿用到同一产品的有效外观版本');
   if(binding.appearance_version_id===input.appearanceVersionId)throw new DrawingAssociationError('INVALID_REUSE','该版本已是图号原始归属');
   const existing=this.db.prepare('select * from drawing_appearance_usages where origin=? and record_id=? and appearance_version_id=?').get(origin,id,input.appearanceVersionId);
   const normalized={...input,productId,reason:input.reason.trim()};
