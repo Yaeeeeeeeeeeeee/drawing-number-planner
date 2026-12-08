@@ -394,7 +394,7 @@ it('publishes V3 evidence on detail without changing version status, drawing sta
   try {
     const result=await app.inject({method:'GET',url:'/api/drawings/'+planned.id});
     expect(result.statusCode).toBe(200);
-    expect(result.json()).toMatchObject({status:'reserved',versionStatus:'pending',v3Evidence:{
+    expect(result.json()).toMatchObject({status:'reserved',versionStatus:null,judgmentStatus:'undetermined',v3Evidence:{
       code:{appearanceCode:'01',colorCode:'0',prefix:'02.0209.010.0401'},defaultAppearance:'02',
       judgment:'confirmation-required',issues:['default-appearance-mismatch'],observedAppearanceCodes:['01'],
     }});
