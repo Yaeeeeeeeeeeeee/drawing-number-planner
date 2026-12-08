@@ -119,7 +119,7 @@ test('new reservations display as pending across app reopen and change only on e
     const assertPending = async (view: Page) => {
       const badge = panel(view).locator('.drawing-business-badge');
       await expect(badge).toHaveText('待启动');
-      await expect(badge).toHaveCSS('background-color', 'rgb(246, 239, 221)');
+      await expect(badge).toHaveCSS('color', 'rgb(119, 86, 0)');
       await expect(panel(view).getByRole('combobox', { name: '图号业务状态' })).toHaveValue('reserved');
     };
     await page.getByRole('button', { name: '查看 T40 图号库' }).click();
@@ -186,13 +186,15 @@ test('new reservations display as pending across app reopen and change only on e
       const select = panel(reopened).getByRole('combobox', { name: '图号业务状态' });
       const badge = panel(reopened).locator('.drawing-business-badge');
       await select.selectOption('active');
+      await panel(reopened).getByRole('button',{name:'保存',exact:true}).click();
       await expect(badge).toHaveText('已启用');
-      await expect(badge).toHaveCSS('background-color', 'rgb(230, 242, 234)');
+      await expect(badge).toHaveCSS('color', 'rgb(23, 100, 58)');
       await expect(reopened.locator('.drawing-list-heading')).toContainText('0 个图号');
       await reopened.screenshot({ path: join(output, 'drawing-active-detail.png') });
       const active = formal();
       expect(active).toEqual({ ...reserved, status: 'active' });
       await select.selectOption('inactive');
+      await panel(reopened).getByRole('button',{name:'保存',exact:true}).click();
       await expect(badge).toHaveText('已停用');
       const stopped = formal();
       expect(stopped).toEqual({ ...reserved, status: 'voided' });
@@ -215,7 +217,7 @@ test('new reservations display as pending across app reopen and change only on e
       const schemaVersion = db.prepare('select max(version) from schema_migrations').pluck().get();
       expect(integrity).toBe('ok');
       expect(foreignKeys).toEqual([]);
-      expect(schemaVersion).toBe(29);
+      expect(schemaVersion).toBe(30);
       writeFileSync(join(output, 'drawing-status-evidence.json'), JSON.stringify({
         schemaVersion, integrity, foreignKeys, reserved, active, stopped, rejectedDuplicate: duplicate.data.error,
         before, after: identityRows(), protectedTables: Object.keys(initialProtected), protectedRowsUnchanged: true,
@@ -244,12 +246,12 @@ test('new reservations display as pending across app reopen and change only on e
       const timeline = panel(reopened).getByRole('list', { name: '批次生命周期' });
       const events = timeline.getByRole('listitem');
       await expect(events).toHaveCount(3);
-      await expect(events.nth(0)).toContainText('01.20261101');
-      await expect(events.nth(0)).toHaveAttribute('data-tone', 'history');
+      await expect(events.nth(2)).toContainText('01.20261101');
+      await expect(events.nth(2)).toHaveAttribute('data-tone', 'history');
       await expect(events.nth(1)).toContainText(replacement.fullCode);
       await expect(events.nth(1)).toHaveAttribute('data-tone', 'replaced');
-      await expect(events.nth(2)).toContainText('03.20261103');
-      await expect(events.nth(2)).toHaveAttribute('data-tone', 'current');
+      await expect(events.nth(0)).toContainText('03.20261103');
+      await expect(events.nth(0)).toHaveAttribute('data-tone', 'current');
       for (const date of ['2026-11-01', '2026-11-02', '2026-11-03']) {
         await expect(timeline.locator(`time[datetime="${date}"]`)).toHaveCount(1);
       }
@@ -266,7 +268,7 @@ test('new reservations display as pending across app reopen and change only on e
       addBatch('05.20261105', '未知图号');
       await scanner.scan();
       await reopened.setViewportSize({ width: 900, height: 760 });
-      await capture(baselineDrawing.fullCode, '待确认', 'lifecycle-pending-narrow.png', '批次快照异常');
+      await capture(baselineDrawing.fullCode, '—', 'lifecycle-pending-narrow.png', '最新批次存在无法确认的定稿文件');
     } finally { await reopened.close(); }
   } finally {
     await controller.stop();

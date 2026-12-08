@@ -12,17 +12,17 @@ it('recovers a confirmed historical slot after Schema 27 upgrade without guessin
   try {
     const {upgraded,a,b,unknown,unmapped,productId,project,aId,bId,unknownId,sharedId,unmappedId,
       scan,lifecycle,status,production,productPath,batch,preserved,bomBefore} = legacyLifecycleFixture(db,directory);
-    expect(upgraded).toEqual({from:27,to:29});
+    expect(upgraded).toEqual({from:27,to:30});
     await scan.scan();
     expect(db.prepare("select count(*) from pdf_files where match_status='matched'").pluck().get()).toBe(4);
     expect(lifecycle.read('historical',aId).events).toEqual([]);
-    expect(lifecycle.read('historical',unmappedId)).toMatchObject({state:'pending',pendingReason:'图号的主类别或项目明细未匹配'});
+    expect(lifecycle.read('historical',unmappedId)).toMatchObject({state:null,judgmentStatus:'confirmation-required',pendingReason:'图号的主类别或项目明细未匹配'});
     const firstBatch = join(production,'01.20260101');
     rmSync(join(firstBatch,`${unmapped}（转曲）.pdf`));
     await scan.scan();
     expect(lifecycle.read('historical',aId)).toMatchObject({state:'current',latest:{kind:'baseline',batchName:'01.20260101'}});
-    expect(lifecycle.read('historical',unknownId).state).toBe('pending');
-    expect(lifecycle.read('historical',sharedId).state).toBe('pending');
+    expect(lifecycle.read('historical',unknownId).state).toBeNull();
+    expect(lifecycle.read('historical',sharedId).state).toBeNull();
     const packageId = db.prepare(`insert into outbound_packages(product_id,material_type,package_mode,package_name,
       zip_relative_path,status,created_at) values(?,'initial','current_complete','历史外发','archived.zip','completed','2026-01-01')`)
       .run(productId).lastInsertRowid;

@@ -57,10 +57,11 @@ test('shows audited T40 batch facts without appearance versions or lifecycle eve
     await page.goto(server.url);
     await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'图号库',exact:true}).click();
     await page.getByRole('button',{name:persistent,exact:true}).click();
-    const facts=page.getByRole('list',{name:'已识别的 03 批次'});
+    const facts=page.getByRole('list',{name:'批次生命周期'});
     await expect(facts.getByRole('listitem')).toHaveCount(8);
-    await expect(page.getByText('暂未生成生命周期事件')).toBeVisible();
-    await facts.getByText('1 份定稿 PDF').first().click();
+    await expect(page.getByRole('complementary',{name:'图号详情'}).locator('.drawing-judgment-note')).toContainText('待判定');
+    await expect(facts.getByText('已识别定稿',{exact:true})).toHaveCount(8);
+    await facts.getByText('查看定稿 PDF（1）').first().click();
     await facts.scrollIntoViewIfNeeded();
     await page.screenshot({path:info.outputPath('T40-03批次事实.png')});
     expect(snapshot()).toEqual(before);

@@ -41,16 +41,25 @@ test('shows actual replacement, restoration and manual stop independently in dra
     new DrawingQueryService(db,()=>root).updateHistoricalStatus(id,'inactive');
     const row=new DrawingQueryService(db,()=>root).get(-id);
     expect(row.lifecycle?.events.map(event=>event.kind)).toEqual(['baseline','replaced','restored']);
+    await page.setViewportSize({width:1100,height:1840});
     await page.goto(server.url);
     await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'图号库',exact:true}).click();
     await page.getByRole('button',{name:a,exact:true}).click();
     const timeline=page.getByRole('list',{name:'批次生命周期'});
     await expect(timeline.getByText('2026-06-20',{exact:true})).toBeVisible();
-    await expect(timeline.getByText(b,{exact:true})).toBeVisible();
-    await expect(page.getByRole('list',{name:'系统操作与异常'}).getByText('人工业务状态变更')).toBeVisible();
+    await expect(timeline.getByRole('button',{name:`查看 ${b}`})).toBeVisible();
+    await expect(timeline.getByText('人工业务状态变更')).toBeVisible();
+    await expect(page.locator('.drawing-judgment-note')).toContainText(/人工业务状态.*冲突/);
     await expect(page.getByText('图号编码外观',{exact:true})).toBeVisible();
-    await timeline.scrollIntoViewIfNeeded();
     await page.screenshot({path:info.outputPath('阶段4-实际生命周期时间轴.png')});
+    const panel = page.getByRole('complementary',{name:'图号详情'});
+    await expect(panel.locator('.drawing-detail-overview > div')).toHaveCount(4);
+    await expect(panel.getByRole('heading',{level:3}).allTextContents()).resolves.toEqual(
+      expect.arrayContaining(['01 基础信息','02 文件信息','03 批次使用记录','04 BOM关联','05 状态与操作']),
+    );
+    await timeline.getByRole('button',{name:`查看 ${b}`}).click();
+    await expect(panel.getByRole('heading',{name:b,exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath('阶段4-已被替代.png')});
   } finally {
     db.close();
     await server.close();

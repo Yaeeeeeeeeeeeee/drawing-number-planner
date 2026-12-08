@@ -148,3 +148,25 @@ export function readV3DrawingEvidence(db: PlannerDatabase, drawing: DrawingRecor
   return {code,productId,defaultAppearance,observedAppearanceCodes:[...appearanceCodes].sort(),color,directoryEvidence,colorZeroUsage,judgment,
     issues:[...issues],gaps:[...gaps]};
 }
+
+
+const evidenceLabels: Record<string,string> = {
+  'invalid-drawing-code':'图号编码无法解析',
+  'appearance-code-unverified':'图号外观编码不在编码字典',
+  'directory-product-conflict':'批次目录与已知产品归属冲突',
+  'directory-product-unverified':'批次目录没有可验证的产品档案',
+  'batch-color-uncertain':'批次名称中的颜色适用范围无法识别',
+  'multiple-product-identities':'同图号有多个不同的产品归属证据',
+  'product-unverified':'没有可验证的产品档案',
+  'drawing-product-code-conflict':'图号的品牌或品类尺寸与产品档案不一致',
+  'default-appearance-mismatch':'图号编码外观与产品默认外观不一致',
+  'explicit-appearance-code-unverified':'已关联外观版本缺少字典编码',
+  'explicit-appearance-product-conflict':'已关联外观版本属于另一产品',
+  'confirmed-appearance-code-conflict':'图号编码与已确认的外观版本冲突',
+  'unknown-drawing-color':'图号颜色位无法识别',
+};
+
+export function describeDrawingEvidence(evidence:ReturnType<typeof readV3DrawingEvidence>): string | undefined {
+  const reasons = [...new Set([...evidence.issues,...evidence.gaps].map(code=>evidenceLabels[code]).filter(Boolean))];
+  return reasons.length ? reasons.join('；') : undefined;
+}

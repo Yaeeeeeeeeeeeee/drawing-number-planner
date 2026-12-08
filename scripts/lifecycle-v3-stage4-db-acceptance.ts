@@ -28,7 +28,7 @@ copyFileSync(snapshot,failedFile,constants.COPYFILE_EXCL);
 
 const failed = openDatabase(failedFile);
 try {
-  failed.exec("create trigger fail29 before insert on schema_migrations when new.version=29 begin select raise(abort,'injected stage4 rollback'); end");
+  failed.exec("create trigger fail30 before insert on schema_migrations when new.version=30 begin select raise(abort,'injected stage4 rollback'); end");
   assert.throws(()=>migrateDatabase(failed,{databaseExists:true,createBackup:()=>{}}),/injected stage4 rollback/);
   assert.equal(failed.prepare('select max(version) from schema_migrations').pluck().get(),28);
   assert.equal(failed.prepare("select count(*) from sqlite_master where name='drawing_lifecycle_traversal'").pluck().get(),0);
@@ -44,8 +44,8 @@ try {
   const oldBatchPaths = db.prepare('select relative_path from material_batches').pluck().all() as string[];
   assert.equal(oldBatchPaths.length,153);
   assert.equal(schema(),28);
-  assert.deepEqual(migrateDatabase(db,{databaseExists:true,createBackup:()=>assert.equal(sha(snapshot),expectedSHA)}),{from:28,to:29});
-  assert.deepEqual(migrateDatabase(db,{databaseExists:true,createBackup:()=>{throw Error('unexpected additional backup');}}),{from:29,to:29});
+  assert.deepEqual(migrateDatabase(db,{databaseExists:true,createBackup:()=>assert.equal(sha(snapshot),expectedSHA)}),{from:28,to:30});
+  assert.deepEqual(migrateDatabase(db,{databaseExists:true,createBackup:()=>{throw Error('unexpected additional backup');}}),{from:30,to:30});
   const rejection = reconcileDrawingLifecycleScan(db,'isolated-historical-audit',oldBatchPaths,1,'2026-12-08T00:00:00.000Z');
   assert.equal(rejection.newEvents,0);
   assert.equal(count('drawing_lifecycle_traversal'),0);

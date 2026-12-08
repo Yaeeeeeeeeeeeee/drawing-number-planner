@@ -4,7 +4,10 @@ import { DrawingLifecycleStore } from './drawing-lifecycle-store.js';
 export function isHistoricalDrawingAwaitingFirstUse(db: PlannerDatabase, id: number, status: string): boolean {
   return status === 'inactive' && Boolean(db.prepare(`select 1 from drawing_lifecycle_scope_events
     where scope=? and not exists (select 1 from drawing_lifecycle_status_events where origin='historical' and record_id=?)
-    and not exists (select 1 from drawing_lifecycle_events where origin='historical' and record_id=? and kind<>'pending')`)
+    and not exists (select 1 from drawing_lifecycle_events where origin='historical' and record_id=? and kind<>'pending'
+      and (revision=0 or exists (select 1 from drawing_lifecycle_revisions r
+        where r.workspace=drawing_lifecycle_events.workspace and r.scope=drawing_lifecycle_events.scope
+          and r.revision=drawing_lifecycle_events.revision and r.applied=1)))`)
     .get(`drawing-first-use:historical:${id}`, id, id));
 }
 

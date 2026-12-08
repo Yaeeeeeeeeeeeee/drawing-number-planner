@@ -11,6 +11,8 @@ export type DrawingLifecycleView = ReturnType<import("./drawing-lifecycle-store.
 
 export interface DrawingRecord {
   versionStatus?: DrawingLifecycleView["state"];
+  judgmentStatus?: DrawingLifecycleView["judgmentStatus"];
+  pendingReason?: string;
   id: number;
   origin: DrawingOrigin;
   sku: string | null;

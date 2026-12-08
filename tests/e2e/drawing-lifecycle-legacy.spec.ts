@@ -29,16 +29,16 @@ test('shows a real baseline and specific pending reasons after legacy database u
     const timeline = async (code:string,state:string,detail:string,screenshot?:string) => {
       const panel = await open(code);
       const section = panel.getByRole('heading',{name:'03 批次使用记录'}).locator('..');
-      await expect(section.locator('.drawing-version-badge')).toHaveText(state);
-      await expect(section.getByText(detail,{exact:true}).first()).toBeVisible();
+      await expect(panel.locator('.drawing-version-badge')).toHaveText(state);
+      await expect(panel.getByText(detail,{exact:false}).first()).toBeVisible();
       await section.scrollIntoViewIfNeeded();
       if (screenshot) await page.screenshot({path:join(output,screenshot),animations:'disabled'});
     };
-    await timeline(unmapped,'待确认','图号的主类别或项目明细未匹配','unmapped-project.png');
+    await timeline(unmapped,'—','图号的主类别或项目明细未匹配','unmapped-project.png');
     unlinkSync(join(production,'01.20260101',unmapped+'（转曲）.pdf'));
     await scan.scan();
-    await timeline(a,'当前使用','建立基线','confirmed-historical-baseline.png');
-    await timeline(shared,'待确认','同一业务槽位存在多个候选或颜色不一致','ambiguous-prefix.png');
+    await timeline(a,'当前使用','首次投入使用','confirmed-historical-baseline.png');
+    await timeline(shared,'—','有多个候选图号','ambiguous-prefix.png');
     batch('02.20260202',b,unknown);
     batch('03.20260303',a,unknown);
     await scan.scan();

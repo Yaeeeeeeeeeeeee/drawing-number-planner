@@ -54,7 +54,7 @@ it('does not substitute a different case-sensitive file merely because the platf
 it('shows the checked path and schema before quiescing and honors cancellation',async()=>{
  const {root,old,target,input}=fixture(); await prepareProductionProfile(input);
  const previous=readFileSync(join(root,'DrawingNumberPlanner/profile.json')); const beforeSwitch=vi.fn();
- const confirmDatabase=vi.fn(async(summary:{path:string;schemaVersion:number})=>{expect(summary).toEqual({path:join(target,'planner.db'),schemaVersion:29});return false;});
+ const confirmDatabase=vi.fn(async(summary:{path:string;schemaVersion:number})=>{expect(summary).toEqual({path:join(target,'planner.db'),schemaVersion:30});return false;});
  expect(await prepareProductionProfile({...input,forceSelection:true,chooseDatabase:async()=>target,confirmDatabase,beforeSwitch})).toBeNull();
  expect(confirmDatabase).toHaveBeenCalledOnce();expect(beforeSwitch).not.toHaveBeenCalled();expect(readFileSync(join(root,'DrawingNumberPlanner/profile.json'))).toEqual(previous);expect(readdirSync(old)).toEqual(['planner.db']);
 });

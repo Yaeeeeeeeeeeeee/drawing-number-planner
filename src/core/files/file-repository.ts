@@ -1,3 +1,4 @@
+import { DrawingLifecycleStore } from '../drawings/drawing-lifecycle-store.js';
 import { reconcileDrawingLifecycleScan } from '../drawings/drawing-lifecycle-scan.js';
 import { isSourcePdfPath } from './directory-policy.js';
 import { materialDirectoryScopeSql } from './material-directory-sql.js';
@@ -152,6 +153,10 @@ export class FileRepository {
         .all(...pathKeyChunk) as Array<{ pathKey: string; sizeBytes: number; modifiedAt: string; contentSha256: string | null }>);
     }
     return new Map(rows.map((row) => [row.pathKey, row]));
+  }
+
+  revokeEmptyBatchConfirmation(workspace:string,batchId:number) {
+    return new DrawingLifecycleStore(this.db).revokeEmptyConfirmation(workspace,batchId,new Date().toISOString());
   }
 
   latestScan(): FileScanRunView | null { return this.history.latest(); }

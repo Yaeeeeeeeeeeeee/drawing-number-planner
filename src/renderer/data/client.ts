@@ -44,6 +44,8 @@ export interface ConfirmHistoricalProductCandidateView {
 
 export interface DrawingView {
   versionStatus?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView["state"];
+  judgmentStatus?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView["judgmentStatus"];
+  pendingReason?: string;
   appearanceVersionId?: number | null; appearanceVersionLabel?: string | null; associationEvidence?: string[];
   id: number; origin: 'planned' | 'historical'; sku: string | null; fullCode: string; displayName: string;
   productId: number | null; model: string; productCategory: string; brandName: string;

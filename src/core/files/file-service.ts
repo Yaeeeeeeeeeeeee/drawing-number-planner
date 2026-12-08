@@ -226,6 +226,16 @@ export class FileService {
       undefined, undefined, candidate.token);
   }
 
+  revokeEmptyBatchConfirmation(scanId:number,batchId:number) {
+    const workspace = pdfWorkspaceKey(this.settings.get().workspaceRoot);
+    if (this.activeScan || this.closing || this.repository.latestScan()?.id!==scanId) {
+      throw new FileError('PDF_PREVIEW_STALE','空批次扫描记录已失效，请重新扫描后撤销');
+    }
+    const revoked = this.repository.revokeEmptyBatchConfirmation(workspace,batchId);
+    if (!revoked) throw new FileError('PDF_PREVIEW_STALE','当前资料库中没有可撤销的空批次确认');
+    return {revoked};
+  }
+
   async scan(context?: TaskContext): Promise<FileScanSummary> {
     return this.scanScope({ kind: 'workspace' }, { source: 'workspace' }, context);
   }
@@ -389,13 +399,18 @@ export class FileService {
       execution.progress = { ...execution.progress, phase: 'finalizing', message: '正在安全提交' };
       execution.lastProgressAt = new Date().toISOString();
       const emptyDirectories = new Map<string,string>();
+      const traversedPdfPaths = new Set<string>();
       for (const [path,snapshot] of directories) {
         const relativePath = relative(workspaceRoot,path);
         if (snapshot.empty && relativePath) emptyDirectories.set(toWorkspacePathKey(relativePath),JSON.stringify(snapshot));
+        for (const name of snapshot.pdfEntries ?? []) {
+          const candidate = relativePath + '/' + name;
+          if (isMaterialPdfPath(candidate)) traversedPdfPaths.add(toWorkspacePathKey(candidate));
+        }
       }
       const { missing, historicalRegistered, lifecycle, scan: completedScan } = this.repository.replaceScan(
         records, historicalCodes, scannedAt, undefined, pdfWorkspaceKey(workspaceRoot), scope, [...directories.keys()].map(path => relative(workspaceRoot, path)),
-        emptyDirectories, confirmedEmptyToken, new Set(records.map(row => row.pathKey!)),
+        emptyDirectories, confirmedEmptyToken, traversedPdfPaths,
       );
       const result: FileScanSummary = { total: records.length,
         matched: records.filter((file) => file.matchStatus === 'matched').length,

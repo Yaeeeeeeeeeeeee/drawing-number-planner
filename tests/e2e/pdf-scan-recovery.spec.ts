@@ -265,7 +265,7 @@ test('drains a blocked file read before retry and starts the replacement child o
     const foreignKeys = db.pragma('foreign_key_check');
     expect(integrity).toBe('ok');
     expect(foreignKeys).toEqual([]);
-    expect(db.prepare('select max(version) from schema_migrations').pluck().get()).toBe(29);
+    expect(db.prepare('select max(version) from schema_migrations').pluck().get()).toBe(30);
 
     await page.goto(connection.url);
     if (!await nav.isVisible()) await page.getByRole('button', {name: '展开导航', exact: true}).click();

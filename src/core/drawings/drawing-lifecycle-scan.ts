@@ -10,7 +10,7 @@ import { resolveCanonicalProductId } from '../products/appearance-identity.js';
 import { DrawingRepository } from './drawing-repository.js';
 import { DrawingLifecycleStore, type VerifiedDrawingBatch } from './drawing-lifecycle-store.js';
 import { inferColorZeroUsage, parseLifecycleDrawingCode, resolveBatchColorRange } from './drawing-lifecycle-v3-core.js';
-import { readV3DrawingEvidence } from './drawing-lifecycle-v3-evidence.js';
+import { describeDrawingEvidence, readV3DrawingEvidence } from './drawing-lifecycle-v3-evidence.js';
 import type { BatchDrawing } from './drawing-lifecycle-comparison.js';
 
 interface IndexedFile {
@@ -86,6 +86,7 @@ export function reconcileDrawingLifecycleScan(
   }
   diagnostics.discovered = batches.size;
   const invalidDirectories = new Set<string>();
+  const invalidBatches = new Set<string>();
   const indexed = new Map<string, IndexedFile[]>();
   const readRows = db.prepare(`select relative_path as path,content_sha256 as hash,match_status as match,
     conversion_type as conversion,management_state as management,drawing_id as planned,historical_drawing_id as historical,
@@ -101,13 +102,19 @@ export function reconcileDrawingLifecycleScan(
     if (!is03(path)) continue;
     pathsSeen.add(path);
     const key = findBatch(path);
-    if (!key || !batches.has(key) || !traversedPdfPaths.has(path)) {
+    if (!key || !batches.has(key)) {
       invalidDirectories.add(directoryOf(path));
+      note('03 定稿无法归入已遍历的业务批次');
+      continue;
+    }
+    if (!traversedPdfPaths.has(path)) {
+      invalidBatches.add(key);
+      note('索引中的 PDF 缺少独立的目录枚举证据');
       continue;
     }
     if (row.management !== 'ignored' && row.conversion !== 'source'
       && (!row.batchPath || toWorkspacePathKey(row.batchPath) !== key)) {
-      invalidDirectories.add(directoryOf(path));
+      invalidBatches.add(key);
       note('定稿 PDF 的批次索引与实际目录不一致');
       continue;
     }
@@ -115,7 +122,12 @@ export function reconcileDrawingLifecycleScan(
     rows.push(row);
     indexed.set(key,rows);
   }
-  for (const path of traversedPdfPaths) if (is03(path) && !pathsSeen.has(path)) invalidDirectories.add(directoryOf(path));
+  for (const path of traversedPdfPaths) if (is03(path) && !pathsSeen.has(path)) {
+    const key = findBatch(path);
+    if (key && batches.has(key)) invalidBatches.add(key);
+    else invalidDirectories.add(directoryOf(path));
+    note('目录中枚举的 PDF 未进入本次索引');
+  }
   const insertPath = db.prepare(`insert into drawing_lifecycle_batch_paths(workspace,path) values (?,?)
     on conflict(workspace,path) do update set path=excluded.path returning id`);
   const pending = new Map<number,string>();
@@ -144,7 +156,7 @@ export function reconcileDrawingLifecycleScan(
     const {id} = insertPath.get(workspace,path) as {id:number};
     diagnostics.registered++;
     const rows = indexed.get(path)??[];
-    if (!invalidDirectories.has(directory)) {
+    if (!invalidDirectories.has(directory) && !invalidBatches.has(path)) {
       const scanned = rows.length; // The earlier bidirectional path comparison verified every row in this batch.
       const fingerprint = digest(rows.map(row=>[row.path,row.hash,row.match,row.conversion,row.management,row.planned,row.historical]));
       db.prepare(`insert into drawing_lifecycle_traversal
@@ -154,9 +166,10 @@ export function reconcileDrawingLifecycleScan(
         .run(workspace,id,scanId,fingerprint,scanned,rows.length,time,workspace,id,fingerprint);
     }
     const range = resolveBatchColorRange(batch.name);
-    let qualified = range.kind!=='uncertain';
-    let hasUnresolvedFile = false;
+    let qualified = range.kind!=='uncertain' && !invalidBatches.has(path);
+    let hasUnresolvedFile = invalidBatches.has(path);
     let closedEmpty = false;
+    let emptyConfirmation: string|undefined;
     const members:Member[]=[];
     for (const row of rows) {
       if (row.management==='ignored' || row.conversion==='source') continue;
@@ -185,7 +198,8 @@ export function reconcileDrawingLifecycleScan(
       if (evidence.judgment!=='determined' || evidence.productId!==knownProduct
         || !acceptsColor(range,code.colorCode,true,false)) {
         diagnostics.appearancePending++;
-        pending.set(record.id,'产品、外观或颜色的证据待确认');
+        pending.set(record.id,describeDrawingEvidence(evidence)
+          ?? (evidence.productId!==knownProduct ? '图号关联产品与此次扫描的产品目录不一致' : '图号颜色不在该批次适用范围'));
         // Scope may retain positive evidence for unrelated prefixes, but this prefix remains blocked.
         members.push({prefix:code.prefix,drawing:{id:Math.abs(record.id),origin:record.origin,
           productId:-1,appearanceVersionId:Number(code.appearanceCode),mainCategoryId:Number(code.mainCategoryCode),
@@ -198,18 +212,23 @@ export function reconcileDrawingLifecycleScan(
         appearanceVersionId:Number(code.appearanceCode),mainCategoryId:Number(code.mainCategoryCode),
         projectItemId:Number(code.projectItemCode),colorCode:code.colorCode},path:row.path,hash:row.hash});
     }
+    const closureScope = 'empty-closure:'+id;
+    const latestApproval = db.prepare(`select reason from drawing_lifecycle_scope_events
+      where workspace=? and scope=? order by id desc limit 1`).pluck().get(workspace,closureScope) as string|undefined;
+    const observed = emptyDirectories?.get(path);
+    const token = !rows.length && observed ? digest([workspace,id,path,observed]) : undefined;
+    const setApproval = (decision:string) => db.prepare(`insert into drawing_lifecycle_scope_events(workspace,scope,reason,recorded_at)
+      values(?,?,?,?)`).run(workspace,closureScope,decision,time);
+    if (!invalidDirectories.has(directory) && !invalidBatches.has(path) && latestApproval && latestApproval!=='revoked' && latestApproval!==token) {
+      setApproval('revoked');
+    }
     if (!rows.length) {
-      const observed = emptyDirectories?.get(path);
-      const token = observed && digest([workspace,id,path,observed]);
-      const scope = 'empty-closure:'+id;
-      const approved = token && db.prepare('select 1 from drawing_lifecycle_scope_events where workspace=? and scope=? and reason=?')
-        .get(workspace,scope,token);
-      if (!approved && token && token===confirmedEmptyToken) {
-        db.prepare('insert into drawing_lifecycle_scope_events(workspace,scope,reason,recorded_at) values(?,?,?,?)').run(workspace,scope,token,time);
+      if (token && !invalidDirectories.has(directory) && !invalidBatches.has(path) && (token===latestApproval || token===confirmedEmptyToken)) {
+        if (latestApproval!==token) setApproval(token);
+        emptyConfirmation=token;
         closedEmpty=true;
-      } else if (approved) closedEmpty=true;
-      else {
-        if (token) diagnostics.emptyCandidates.push({id,path:batch.relativePath,token});
+      } else {
+        if (token && !invalidDirectories.has(directory) && !invalidBatches.has(path)) diagnostics.emptyCandidates.push({id,path:batch.relativePath,token});
         note('空批次待人工确认结案');
       }
       qualified &&= closedEmpty;
@@ -217,7 +236,7 @@ export function reconcileDrawingLifecycleScan(
 
     const observationsForProduct = observations.get(directory)??[];
     observationsForProduct.push({id,name:batch.name,sequenceNumber:batch.sequenceNumber,businessDate:batch.businessDate,
-      qualified,hasUnresolvedFile,closedEmpty,range,members,fingerprint:digest(rows.map(row=>[row.path,row.hash,row.management]))});
+      qualified,hasUnresolvedFile,closedEmpty,emptyConfirmation,range,members,fingerprint:digest(rows.map(row=>[row.path,row.hash,row.management]))});
     observations.set(directory,observationsForProduct);
   }
   for (const [directory, sequence] of observations) {
@@ -239,17 +258,6 @@ export function reconcileDrawingLifecycleScan(
         lifecycle.flagScope(workspace,scope,'产品、外观或颜色的证据待确认',time);
         continue;
       }
-      const mixedColor = related.filter(({batch,members})=>batch.qualified && members.length && new Set(
-        batch.members.filter(other=>groupOf(other.prefix)===groupOf(prefix)).map(other=>other.drawing.colorCode),
-      ).size>1);
-      if (mixedColor.length) {
-        const reason = '同组存在多个颜色候选';
-        for (const {members} of mixedColor) for (const {drawing} of members) {
-          pending.set(drawing.origin==='planned' ? drawing.id : -drawing.id,reason);
-        }
-        lifecycle.flagScope(workspace,scope,reason,time);
-        continue;
-      }
       const shared = color==='0' && inferColorZeroUsage(related.map(({batch,members})=>({
         batchId:String(batch.id),range:batch.range,present:batch.qualified && members.length>0,
       }))).usage==='shared';
@@ -264,7 +272,7 @@ export function reconcileDrawingLifecycleScan(
               : batch.members.some(m=>m.drawing.appearanceVersionId===appearance))) continue;
         }
         qualified.push({...batch,drawings:members.map(m=>m.drawing),
-          fingerprint:digest([batch.fingerprint,members.map(m=>[m.path,m.hash,m.drawing.id,m.drawing.origin])])});
+          fingerprint:digest([batch.range,batch.emptyConfirmation,members.map(m=>[m.path,m.hash,m.drawing.id,m.drawing.origin])])});
       }
       if (newest.hasUnresolvedFile && scopes.includes(scope) && acceptsColor(newest.range,color,false,shared)) {
         lifecycle.flagScope(workspace,scope,'最新批次存在无法确认的定稿文件',time);

@@ -91,8 +91,16 @@ it('derives lifecycle from real closed directories, including an observed empty 
     await expect(service.confirmEmptyBatch(emptyScan.scanId,candidate.id)).rejects.toThrow(/失效/);
     unlinkSync(notePath);
     const fresh=await service.scan();
-    await service.confirmEmptyBatch(fresh.scanId,fresh.lifecycle!.emptyCandidates[0].id);
+    const emptyBatchId = fresh.lifecycle!.emptyCandidates[0].id;
+    const closed = await service.confirmEmptyBatch(fresh.scanId,emptyBatchId);
     expect(lifecycle.read('planned',id)).toMatchObject({state:'cancelled',latest:{batchName:'04.20260404'}});
+    expect(service.revokeEmptyBatchConfirmation(closed.scanId,emptyBatchId)).toEqual({revoked:true});
+    expect(()=>service.revokeEmptyBatchConfirmation(closed.scanId,emptyBatchId)).toThrow(/没有可撤销/);
+    expect(lifecycle.read('planned',id)).toMatchObject({state:null,judgmentStatus:'confirmation-required'});
+    const reopened = await service.scan();
+    expect(lifecycle.read('planned',id)).toMatchObject({state:null,pendingReason:expect.stringContaining('历史证据修订')});
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('voided');
+    await service.confirmEmptyBatch(reopened.scanId,emptyBatchId);
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('voided');
     expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
     expect(bom.saveVersion({...bomInput,businessChangeDate:'2026-02-02',expectedCurrentVersionId:saved.id}).version.items[0])
@@ -137,7 +145,7 @@ it('derives lifecycle from real closed directories, including an observed empty 
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('reserved');
     await service.scan();
     expect(lifecycle.read('planned',second.id).events).toEqual([]);
-    expect(lifecycle.read('planned',second.id).state).toBe('pending');
+    expect(lifecycle.read('planned',second.id).state).toBeNull();
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('reserved');
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
     expect(db.prepare('select count(*) from drawing_lifecycle_traversal').pluck().get()).toBeGreaterThan(0);
@@ -147,7 +155,7 @@ it('derives lifecycle from real closed directories, including an observed empty 
     const archived=join(dir,'archived-fixture');
     renameSync(base,archived);
     await service.scan();
-    expect(lifecycle.read('planned',id).state).toBe('pending');
+    expect(lifecycle.read('planned',id).state).toBeNull();
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
 
   } finally {

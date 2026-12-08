@@ -26,7 +26,7 @@ it('rehearses a genuine v15 ledger without changing bytes, then upgrades without
   expect(readdirSync(root)).not.toContain('backups');
   const upgraded = new Database(file, {readonly:true});
   try {
-    expect(upgraded.prepare('SELECT max(version) AS v FROM schema_migrations').get()).toEqual({v:29});
+    expect(upgraded.prepare('SELECT max(version) AS v FROM schema_migrations').get()).toEqual({v:30});
     expect(upgraded.pragma('foreign_key_check')).toEqual([]);
   } finally { upgraded.close(); }
 });
