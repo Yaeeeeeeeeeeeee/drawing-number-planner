@@ -250,7 +250,9 @@ test('new reservations display as pending across app reopen and change only on e
       await expect(events.nth(1)).toHaveAttribute('data-tone', 'replaced');
       await expect(events.nth(2)).toContainText('03.20261103');
       await expect(events.nth(2)).toHaveAttribute('data-tone', 'current');
-      await expect(timeline.locator('time[datetime]')).toHaveCount(3);
+      for (const date of ['2026-11-01', '2026-11-02', '2026-11-03']) {
+        await expect(timeline.locator(`time[datetime="${date}"]`)).toHaveCount(1);
+      }
       await panel(reopened).getByRole('button', { name: '关闭图号详情' }).click();
       await expect(reopened.getByRole('columnheader', { name:'版本状态' })).toBeVisible();
       await reopened.screenshot({ path:join(output,'lifecycle-list.png') });

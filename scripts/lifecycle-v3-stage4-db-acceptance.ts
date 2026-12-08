@@ -110,8 +110,10 @@ try {
   await scan(); capture('manual-suspension-preserved',a);
   assert.equal(byCode(a)?.status,'inactive');
   const events=count('drawing_lifecycle_events');
+  const scanProofs=count('drawing_lifecycle_traversal');
   await scan();
   assert.equal(count('drawing_lifecycle_events'),events);
+  assert.equal(count('drawing_lifecycle_traversal'),scanProofs);
   assert.deepEqual(db.prepare('select id,status from historical_drawing_numbers where id<=779 order by id').all(),original);
   assert.deepEqual(db.prepare('select * from pdf_files where id<=2630 order by id').all(),originalPDFs);
   assert.deepEqual(db.pragma('foreign_key_check'),[]);

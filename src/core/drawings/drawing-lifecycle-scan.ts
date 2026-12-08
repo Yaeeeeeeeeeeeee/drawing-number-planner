@@ -145,9 +145,12 @@ export function reconcileDrawingLifecycleScan(
     const rows = indexed.get(path)??[];
     if (!invalidDirectories.has(directory)) {
       const scanned = rows.length; // The earlier bidirectional path comparison verified every row in this batch.
+      const fingerprint = digest(rows.map(row=>[row.path,row.hash,row.match,row.conversion,row.management,row.planned,row.historical]));
       db.prepare(`insert into drawing_lifecycle_traversal
-        (workspace,batch_id,scan_run_id,fingerprint,scanned_pdfs,indexed_pdfs,recorded_at) values(?,?,?,?,?,?,?)`)
-        .run(workspace,id,scanId,digest(rows.map(row=>[row.path,row.hash])),scanned,rows.length,time);
+        (workspace,batch_id,scan_run_id,fingerprint,scanned_pdfs,indexed_pdfs,recorded_at)
+        select ?,?,?,?,?,?,? where not exists (select 1 from drawing_lifecycle_traversal
+          where workspace=? and batch_id=? and fingerprint=?)`)
+        .run(workspace,id,scanId,fingerprint,scanned,rows.length,time,workspace,id,fingerprint);
     }
     const range = resolveBatchColorRange(batch.name);
     let qualified = range.kind!=='uncertain';
