@@ -29,6 +29,7 @@ interface Member { prefix: string; drawing: BatchDrawing; path: string; hash: st
 type Observation = Omit<VerifiedDrawingBatch, 'drawings'> & {
   members: Member[];
   qualified: boolean;
+  hasUnresolvedFile: boolean;
   range: ReturnType<typeof resolveBatchColorRange>;
   closedEmpty: boolean;
 };
@@ -154,6 +155,7 @@ export function reconcileDrawingLifecycleScan(
     }
     const range = resolveBatchColorRange(batch.name);
     let qualified = range.kind!=='uncertain';
+    let hasUnresolvedFile = false;
     let closedEmpty = false;
     const members:Member[]=[];
     for (const row of rows) {
@@ -162,6 +164,7 @@ export function reconcileDrawingLifecycleScan(
       const record = sid===null ? null : drawingRepo.get(sid);
       if (!record || record.deletedAt || !row.hash || row.match!=='matched' || row.conversion!=='outlined' || row.management!=='included') {
         qualified=false;
+        hasUnresolvedFile=true;
         if (sid!==null) pending.set(sid,'定稿 PDF 的图号身份或扫描证据待确认');
         note('定稿 PDF 的图号身份或扫描证据待确认');
         continue;
@@ -174,6 +177,7 @@ export function reconcileDrawingLifecycleScan(
       // A matched file can still have an invalid embedded project code.
       if (!code || !isProjectKnown.get(code.mainCategoryCode,code.projectItemCode)) {
         qualified=false;
+        hasUnresolvedFile=true;
         pending.set(record.id,'图号的主类别或项目明细未匹配');
         note('图号的主类别或项目明细未匹配');
         continue;
@@ -213,7 +217,7 @@ export function reconcileDrawingLifecycleScan(
 
     const observationsForProduct = observations.get(directory)??[];
     observationsForProduct.push({id,name:batch.name,sequenceNumber:batch.sequenceNumber,businessDate:batch.businessDate,
-      qualified,closedEmpty,range,members,fingerprint:digest(rows.map(row=>[row.path,row.hash,row.management]))});
+      qualified,hasUnresolvedFile,closedEmpty,range,members,fingerprint:digest(rows.map(row=>[row.path,row.hash,row.management]))});
     observations.set(directory,observationsForProduct);
   }
   for (const [directory, sequence] of observations) {
@@ -225,6 +229,7 @@ export function reconcileDrawingLifecycleScan(
       continue;
     }
     const appearances = new Set(sequence.flatMap(b=>b.members.map(m=>m.drawing.appearanceVersionId)));
+    const newest = [...sequence].sort((a,b)=>order(b)-order(a))[0];
     const prefixes = new Set([...scopes.map(s=>s.slice((directory+'|v3:').length)),...sequence.flatMap(b=>b.members.map(m=>m.prefix))]);
     for (const prefix of prefixes) {
       const scope = scopeName(directory,prefix);
@@ -262,6 +267,9 @@ export function reconcileDrawingLifecycleScan(
           fingerprint:digest([batch.fingerprint,members.map(m=>[m.path,m.hash,m.drawing.id,m.drawing.origin])])});
       }
       if (qualified.length) lifecycle.observe(workspace,scope,qualified,time,{complete:true,strict:true});
+      if (newest.hasUnresolvedFile && acceptsColor(newest.range,color,false,shared)) {
+        lifecycle.flagScope(workspace,scope,'最新批次存在无法确认的定稿文件',time);
+      }
     }
   }
   for (const directoryPath of directoryPaths) {
