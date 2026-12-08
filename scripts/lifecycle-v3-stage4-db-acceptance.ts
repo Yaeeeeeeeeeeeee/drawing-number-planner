@@ -77,6 +77,10 @@ try {
     writeFileSync(join(folder,`${code}-铭牌${outlined?'（转曲）':''}.pdf`),'%PDF-1.4\n% isolated test fixture\n%%EOF\n');
   };
   const scan = () => service.scanProducts([relativeProduct]);
+  makeFile(join(productsRoot,'02.未转曲源文件'),a,false);
+  await scan(); capture('source-only-awaits-first-use',a);
+  assert.equal(byCode(a)?.status,'inactive');
+  assert.equal(lifecycle.read('historical',byCode(a)!.id).events.length,0);
   makeFile(join(production,'00.首批大货'),a);
   await scan(); capture('initial',a);
   assert.equal(byCode(a)?.status,'active');

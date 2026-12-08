@@ -274,29 +274,35 @@ export class FileRepository {
       const upsertHistorical = this.db.prepare(`insert into historical_drawing_numbers
         (full_code, brand_code, product_size_code, appearance_code, color_code, main_category_code,
          project_item_code, sequence, product_id, detected_sku, detected_model, detected_product_category,
-         first_seen_at, last_seen_at)
+         first_seen_at, last_seen_at, status)
         values (@fullCode, @brandCode, @productSizeCode, @appearanceCode, @colorCode, @mainCategoryCode,
           @projectItemCode, @sequence, @productId, @detectedSku, @detectedModel, @detectedProductCategory,
-          @scannedAt, @scannedAt)
+          @scannedAt, @scannedAt, @initialStatus)
         on conflict(full_code) do update set
           product_id = coalesce(excluded.product_id, historical_drawing_numbers.product_id),
           detected_sku = coalesce(excluded.detected_sku, historical_drawing_numbers.detected_sku),
           detected_model = coalesce(excluded.detected_model, historical_drawing_numbers.detected_model),
           detected_product_category = coalesce(excluded.detected_product_category, historical_drawing_numbers.detected_product_category),
-          last_seen_at = excluded.last_seen_at`);
+          last_seen_at = excluded.last_seen_at returning id`);
+      const markAwaitingFirstUse = this.db.prepare(`insert into drawing_lifecycle_scope_events(workspace,scope,reason,recorded_at)
+        values (? ,?, '首次扫描登记，尚待有效03定稿启用', ?)`);
       for (const code of new Map(historicalCodes.map((item) => [item.fullCode, item])).values()) {
         if (suppressedCodes.has(code.fullCode) || (records.some(record=>record.detectedCodes.includes(code.fullCode) && record.classificationWarning==='drawing-force-released') && !records.some(record=>record.historicalFullCode===code.fullCode))) continue;
         const context = code.directoryContext;
         const productRows = context ? this.db.prepare(`select id from products
           where sku = ? collate nocase and model = ? and deleted_at is null`).all(context.sku, context.model) as Array<{ id: number }> : [];
         const existed = this.db.prepare('select 1 from historical_drawing_numbers where full_code = ?').get(code.fullCode);
-        upsertHistorical.run({ fullCode: code.fullCode, brandCode: code.brandCode,
+        const { id } = upsertHistorical.get({ fullCode: code.fullCode, brandCode: code.brandCode,
           productSizeCode: code.productSizeCode, appearanceCode: code.appearanceCode, colorCode: code.colorCode,
           mainCategoryCode: code.mainCategoryCode, projectItemCode: code.projectItemCode, sequence: code.sequence,
           productId: productRows.length === 1 ? productRows[0].id : null,
           detectedSku: context?.sku ?? null, detectedModel: context?.model ?? null,
-          detectedProductCategory: context?.productCategory ?? null, scannedAt });
-        if (!existed) historicalRegistered += 1;
+          detectedProductCategory: context?.productCategory ?? null, scannedAt,
+          initialStatus: workspaceKey === undefined ? 'active' : 'inactive' }) as { id: number };
+        if (!existed) {
+          historicalRegistered += 1;
+          if (workspaceKey !== undefined) markAwaitingFirstUse.run(workspaceKey, `drawing-first-use:historical:${id}`, scannedAt);
+        }
       }
       // A scan can report evidence, but cannot replace an established attribution.
       const established = this.db.prepare(`select file.drawing_id as drawingId,

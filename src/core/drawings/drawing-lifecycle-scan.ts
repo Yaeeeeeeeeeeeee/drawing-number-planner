@@ -15,6 +15,7 @@ import type { BatchDrawing } from './drawing-lifecycle-comparison.js';
 
 interface IndexedFile {
   path: string;
+  batchPath: string | null;
   hash: string | null;
   match: string;
   conversion: string;
@@ -86,7 +87,8 @@ export function reconcileDrawingLifecycleScan(
   const invalidDirectories = new Set<string>();
   const indexed = new Map<string, IndexedFile[]>();
   const readRows = db.prepare(`select relative_path as path,content_sha256 as hash,match_status as match,
-    conversion_type as conversion,management_state as management,drawing_id as planned,historical_drawing_id as historical
+    conversion_type as conversion,management_state as management,drawing_id as planned,historical_drawing_id as historical,
+    (select relative_path from material_batches where id=pdf_files.material_batch_id) as batchPath
     from pdf_files where last_seen_scan_run_id=? and is_present=1 order by path_key`).all(scanId) as IndexedFile[];
   const pathsSeen = new Set<string>();
   const findBatch = (path:string) => {
@@ -100,6 +102,12 @@ export function reconcileDrawingLifecycleScan(
     const key = findBatch(path);
     if (!key || !batches.has(key) || !traversedPdfPaths.has(path)) {
       invalidDirectories.add(directoryOf(path));
+      continue;
+    }
+    if (row.management !== 'ignored' && row.conversion !== 'source'
+      && (!row.batchPath || toWorkspacePathKey(row.batchPath) !== key)) {
+      invalidDirectories.add(directoryOf(path));
+      note('定稿 PDF 的批次索引与实际目录不一致');
       continue;
     }
     const rows = indexed.get(key)??[];
@@ -223,17 +231,23 @@ export function reconcileDrawingLifecycleScan(
         lifecycle.flagScope(workspace,scope,'产品、外观或颜色的证据待确认',time);
         continue;
       }
+      const mixedColor = related.filter(({batch,members})=>batch.qualified && members.length && new Set(
+        batch.members.filter(other=>groupOf(other.prefix)===groupOf(prefix)).map(other=>other.drawing.colorCode),
+      ).size>1);
+      if (mixedColor.length) {
+        const reason = '同组存在多个颜色候选';
+        for (const {members} of mixedColor) for (const {drawing} of members) {
+          pending.set(drawing.origin==='planned' ? drawing.id : -drawing.id,reason);
+        }
+        lifecycle.flagScope(workspace,scope,reason,time);
+        continue;
+      }
       const shared = color==='0' && inferColorZeroUsage(related.map(({batch,members})=>({
         batchId:String(batch.id),range:batch.range,present:batch.qualified && members.length>0,
       }))).usage==='shared';
       const qualified:VerifiedDrawingBatch[] = [];
       for (const {batch,members} of related) {
         if (!batch.qualified || !acceptsColor(batch.range,color,members.length>0,shared)) continue;
-        if (members.length && new Set(batch.members.filter(other=>groupOf(other.prefix)===groupOf(prefix))
-          .map(other=>other.drawing.colorCode)).size>1) {
-          for (const member of members) pending.set(member.drawing.origin==='planned' ? member.drawing.id : -member.drawing.id,'同组存在多个颜色候选');
-          continue;
-        }
         if (!members.length) {
           const appearance = Number(prefix.split('.')[2].slice(0,2));
           const sameSlotOtherColor = batch.members.some(other=>other.prefix!==prefix && groupOf(other.prefix)===groupOf(prefix));

@@ -196,6 +196,8 @@ export class DrawingLifecycleStore {
       from drawing_lifecycle_status_events where origin=? and record_id=? order by id desc limit 1`)
       .get(drawing.origin,drawing.id) as {status:string;time:string}|undefined;
     if (manual?.status === 'voided' || manual?.status === 'inactive') return true;
+    if (drawing.origin === 'historical' && this.db.prepare('select 1 from drawing_lifecycle_scope_events where scope=?')
+      .get(`drawing-first-use:historical:${drawing.id}`)) return false;
     // Unattributed legacy suspensions cannot safely be treated as automation-owned.
     return !this.db.prepare(`select 1 from drawing_lifecycle_events where origin=? and record_id=?
       and kind in ('cancelled','replaced') and instr(scope,'|v3:')>0 order by id desc limit 1`).get(drawing.origin,drawing.id);
