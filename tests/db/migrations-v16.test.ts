@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/db/database';
-import { migrateDatabase } from '../../src/db/migrations';
+import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '../../src/db/migrations';
 import {createV15Fixture} from './v15-fixture';
 it('adds identity/version schema without seeded business data',()=>{const db=openDatabase(':memory:');try{expect(migrateDatabase(db,{databaseExists:false,createBackup(){throw Error('fresh backup')}})).toEqual({from:0,to:30});expect(db.prepare('select * from product_appearance_versions').all()).toEqual([]);expect(db.pragma('foreign_key_check')).toEqual([]);}finally{db.close();}});
 it.each([false,true])('v15 upgrade preserves old columns, IDs, occupancy and backup first; rollback=%s',fail=>{
@@ -21,7 +21,7 @@ it.each([false,true])('v15 upgrade preserves old columns, IDs, occupancy and bac
  const backup=vi.fn(()=>{expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v:15});expect(db.prepare("select name from sqlite_master where name='product_appearance_versions'").get()).toBeUndefined();});
  const run=()=>migrateDatabase(db,{databaseExists:true,createBackup:backup});if(fail)expect(run).toThrow('v16-failed');else expect(run()).toEqual({from:15,to:30});
  expect(backup).toHaveBeenCalledOnce();for(const {t,rows,cols} of before)expect(db.prepare(`select ${cols.map(c=>'"'+c+'"').join(',')} from "${t}" order by rowid`).all()).toEqual(rows);
- expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v:fail?15:29});expect(db.pragma('foreign_key_check')).toEqual([]);
+ expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v:fail?15:CURRENT_SCHEMA_VERSION});expect(db.pragma('foreign_key_check')).toEqual([]);
  if(!fail){expect(db.prepare('select appearance_version_id from bom_versions').get()).toEqual({appearance_version_id:null});expect(db.prepare('select * from drawing_appearance_bindings').all()).toEqual([]);expect(db.prepare('select product_id,status from product_appearance_versions').all()).toEqual([{product_id:5,status:'current'}]);}
  if(!fail){const noBackup=vi.fn();expect(migrateDatabase(db,{databaseExists:true,createBackup:noBackup})).toEqual({from:30,to:30});expect(noBackup).not.toHaveBeenCalled();for(const {t,rows,cols} of before)expect(db.prepare(`select ${cols.map(c=>'"'+c+'"').join(',')} from "${t}" order by rowid`).all()).toEqual(rows);}
  }finally{db.close();}

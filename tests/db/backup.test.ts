@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createDatabaseBackup } from '../../src/db/backup';
 import { openDatabase, type PlannerDatabase } from '../../src/db/database';
-import { migrateDatabase } from '../../src/db/migrations';
+import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '../../src/db/migrations';
 import {
   schemaVersionEight,
   schemaVersionFive,
@@ -181,7 +181,7 @@ describe('createDatabaseBackup', () => {
     const result = createDatabaseBackup(database, source, join(dir, 'backups'), 'migration', new Date('2026-08-31T08:30:00.123Z'));
 
     const backup = new Database(result, { readonly: true }); opened.push(backup);
-    expect(backup.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: 29 });
+    expect(backup.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: CURRENT_SCHEMA_VERSION });
     expect(backup.prepare(`select name from sqlite_master where type = 'table' and name in
       ('bom_assets', 'bom_item_assets', 'bom_item_qr_codes') order by name`).all()).toEqual([
       { name: 'bom_assets' }, { name: 'bom_item_assets' }, { name: 'bom_item_qr_codes' },

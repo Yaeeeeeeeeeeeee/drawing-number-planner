@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createV15Fixture } from './v15-fixture';
-import { migrateDatabase } from '../../src/db/migrations';
+import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '../../src/db/migrations';
 
 it.each([false, true])('v14 recycle-bin upgrade backs up and rolls back on failure=%s', (fail) => {
   const db = createV15Fixture();
@@ -17,7 +17,7 @@ it.each([false, true])('v14 recycle-bin upgrade backs up and rolls back on failu
     else expect(run()).toEqual({ from: 14, to:30 });
     expect(backup).toHaveBeenCalledOnce();
     expect(db.prepare('select code,name from dictionary_items').all()).toEqual([{code:'02',name:'历史品牌'}]);
-    expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v: fail ? 14 :29});
+    expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v: fail ? 14 :CURRENT_SCHEMA_VERSION});
     expect((db.pragma('table_info(dictionary_items)') as {name:string}[]).some(c=>c.name==='deleted_at')).toBe(!fail);
     expect(db.pragma('foreign_key_check')).toEqual([]);
   } finally { db.close(); }

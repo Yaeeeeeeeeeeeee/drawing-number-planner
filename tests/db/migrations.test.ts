@@ -308,7 +308,7 @@ describe('database migrations', () => {
       .toEqual(before.historical);
     expect(database.prepare('select count(*) as count from pdf_files').get()).toEqual(before.pdfCount);
     expect(database.prepare('select count(*) as count from bom_items').get()).toEqual(before.bomCount);
-    expect(database.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: 29 });
+    expect(database.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: CURRENT_SCHEMA_VERSION });
     expect(database.prepare("select name from sqlite_master where type = 'table' and name = 'drawing_deletion_events'").get())
       .toEqual({ name: 'drawing_deletion_events' });
     expect(database.pragma('foreign_key_check')).toEqual([]);
@@ -349,7 +349,7 @@ describe('database migrations', () => {
     expect(database.prepare('select * from outbound_packages order by id').all()).toMatchObject(before.packages);
     expect(database.prepare('select * from outbound_package_items order by id').all()).toMatchObject(before.items);
     expect(database.prepare('select * from outbound_email_drafts order by id').all()).toEqual(before.drafts);
-    expect(database.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: 29 });
+    expect(database.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: CURRENT_SCHEMA_VERSION });
     expect(database.prepare("select sql from sqlite_master where type = 'index' and name = 'outbound_packages_completed_custom'")
       .get()).toEqual({ sql: "CREATE INDEX outbound_packages_completed_custom\n      on outbound_packages(package_name) where status = 'completed'" });
     expect((database.pragma('foreign_key_list(outbound_packages)') as Array<{ from: string; on_delete: string }>))
@@ -577,7 +577,7 @@ describe('database migrations', () => {
     expect(backup).toHaveBeenCalledOnce();
     expect(v9TableCounts(database)).toEqual({...beforeCounts,product_catalog_order:1,pdf_product_assignments:0,pdf_product_assignment_audit:0,drawing_force_releases:0,drawing_force_release_files:0,
       drawing_lifecycle_batch_paths:0,drawing_lifecycle_batches:0,drawing_lifecycle_heads:0,
-      drawing_lifecycle_events:0,drawing_lifecycle_status_events:0,drawing_lifecycle_scope_events:0,drawing_lifecycle_traversal:0});
+      drawing_lifecycle_events:0,drawing_lifecycle_status_events:0,drawing_lifecycle_scope_events:0,drawing_lifecycle_traversal:0,drawing_lifecycle_revisions:0});
     expect({
       pdf: database.prepare('select id, relative_path from pdf_files order by id').all(),
       qr: database.prepare('select id, relative_path from qr_code_files order by id').all(),
@@ -1194,7 +1194,7 @@ describe('database migrations', () => {
     expect(migrateDatabase(db, { databaseExists: false, createBackup: backup })).toEqual({ from:30, to:30 });
     expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
     expect(db.prepare('select version from schema_migrations order by version').all()).toEqual([
-      { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 },
+      { version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 },
     ]);
     const drawingColumns = (db.pragma('table_info(drawing_numbers)') as Array<{ name: string }>).map((column) => column.name);
     expect(drawingColumns).toEqual(expect.arrayContaining([

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/db/database';
-import { migrateDatabase } from '../../src/db/migrations';
+import { CURRENT_SCHEMA_VERSION, migrateDatabase } from '../../src/db/migrations';
 import * as schemas from '../../src/db/schema.sql';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,7 +68,7 @@ it.each([false, true])('upgrades a disk-backed v13 copy safely with completion f
     expect(database.pragma('foreign_key_check')).toEqual([]);
   }
   expect(backup.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: 13 });
-  expect(working.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: fail ? 13 :29 });
+  expect(working.prepare('select max(version) as version from schema_migrations').get()).toEqual({ version: fail ? 13 :CURRENT_SCHEMA_VERSION });
   expect(working.prepare("select name from sqlite_master where name='outbound_package_parts'").get())
     .toEqual(fail ? undefined : { name: 'outbound_package_parts' });
   expect(hash()).toBe(originalHash);
