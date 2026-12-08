@@ -37,7 +37,7 @@ export function ModuleWorkspace({ children, navigation, detail, detailLabel, det
   useEffect(() => {
     if (detail) {
       const active = document.activeElement as HTMLElement | null;
-      if (!hadDetail.current || !root.current?.querySelector('.module-detail')?.contains(active)) detailOrigin.current = active;
+      if (!hadDetail.current || !(panel.current ?? root.current?.querySelector('.module-detail'))?.contains(active)) detailOrigin.current = active;
     } else if (hadDetail.current) {
       if (detailOrigin.current?.isConnected) detailOrigin.current.focus();
       detailOrigin.current = null;
@@ -65,6 +65,10 @@ export function ModuleWorkspace({ children, navigation, detail, detailLabel, det
     onClick={() => { const canDock = !navigationAnchor && width >= navigationWidth + 820; if (canDock) navigationFocus.current = 'panel'; setNavigationCollapsed(!canDock); setNavigationOpen(!canDock); }}>
     {navigationAnchor ? <ListTree size={18} aria-hidden="true"/> : '产品／批次导航'}
   </button>;
+  const portalDrawingDetail = drawingWorkspace && detailModal;
+  const backdrop = modal && <button className="module-backdrop" type="button" tabIndex={-1} aria-label="关闭辅助面板遮罩" onClick={closeModal} />;
+  const detailView = detail && <div ref={detailModal ? panel : undefined} className={`module-detail ${detailModal ? 'module-drawer' : ''}`}
+    role={detailModal ? 'dialog' : undefined} aria-modal={detailModal || undefined} aria-label={`${detailLabel}窗口`} tabIndex={-1}>{detail}</div>;
   return <div ref={root} className={`module-workspace-viewport p4-workspace adaptive-data-workspace ${fileWorkspace ? 'file-workspace' : ''} ${drawingWorkspace ? 'drawing-workspace' : ''}`} style={{ '--workspace-available-height': `${height}px` } as CSSProperties}>
     {navigationAnchor && navigationToggle && createPortal(navigationToggle,navigationAnchor)}
     {(!navigationAnchor && navigationToggle || !hideLayoutReset && resizable && (preferredNavigation !== defaultNavigation || preferredDetail !== (drawingWorkspace ? 640 : 380))) && <div className="module-workspace-tools">
@@ -81,10 +85,11 @@ export function ModuleWorkspace({ children, navigation, detail, detailLabel, det
       <div className={`module-center ${detail && detailDocked ? 'docked-detail' : ''}`} style={{ gridTemplateColumns: detail && detailDocked ? `minmax(0,1fr) 10px ${detailWidth}px` : 'minmax(0,1fr)' }}>
         <div className="module-list">{children}</div>
         {detail && detailDocked && resizable && <PanelResizeHandle label="调整详情宽度" value={detailWidth} min={drawingWorkspace ? 600 : 300} max={maxDetail} reversed onChange={setPreferredDetail} />}
-        {detail && <div ref={detailModal ? panel : undefined} className={`module-detail ${detailModal ? 'module-drawer' : ''}`}
-          role={detailModal ? 'dialog' : undefined} aria-modal={detailModal || undefined} aria-label={`${detailLabel}窗口`} tabIndex={-1}>{detail}</div>}
+        {!portalDrawingDetail && detailView}
       </div>
     </div>
-    {modal && <button className="module-backdrop" type="button" tabIndex={-1} aria-label="关闭辅助面板遮罩" onClick={closeModal} />}
+    {portalDrawingDetail ? createPortal(<div className="engineering-workspace drawing-library-page">
+      <div className="p4-workspace drawing-workspace">{backdrop}{detailView}</div>
+    </div>,document.body) : backdrop}
   </div>;
 }
