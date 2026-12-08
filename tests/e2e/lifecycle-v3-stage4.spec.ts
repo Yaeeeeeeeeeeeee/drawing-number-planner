@@ -1,0 +1,59 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { DictionaryService } from '../../src/core/dictionaries/dictionary-service';
+import { DrawingQueryService } from '../../src/core/drawings/drawing-query-service';
+import { FileRepository } from '../../src/core/files/file-repository';
+import { FileService } from '../../src/core/files/file-service';
+import { WorkspaceSettingsStore } from '../../src/core/files/workspace-settings';
+import { ProductService } from '../../src/core/products/product-service';
+import { openDatabase } from '../../src/db/database';
+import { startServer } from '../../src/server/start-server';
+
+test('shows actual replacement, restoration and manual stop independently in drawing details', async ({page},info) => {
+  const directory=mkdtempSync(join(tmpdir(),'stage4-browser-'));
+  const server=await startServer({dataDir:directory,port:0,rendererDir:resolve('dist/renderer')});
+  const db=openDatabase(join(directory,'planner.db'));
+  try {
+    const dict=new DictionaryService(db);
+    const brandId=dict.create({type:'brand',code:'02',name:'样本品牌'}).id;
+    const productSizeId=dict.create({type:'product_size',code:'9901',name:'样本尺寸'}).id;
+    const defaultAppearanceId=dict.create({type:'appearance',code:'01',name:'样本外观'}).id;
+    const mainId=dict.create({type:'main_category',code:'02',name:'标签'}).id;
+    dict.create({type:'project_item',code:'01',name:'铭牌',parentId:mainId});
+    dict.create({type:'color',code:'0',name:'白色'});
+    new ProductService(db).create({sku:'V3TEST',model:'S4',productCategory:'隔离测试',brandId,productSizeId,defaultAppearanceId});
+    const root=join(directory,'fixtures');
+    mkdirSync(root);
+    const settings=new WorkspaceSettingsStore(join(directory,'settings.json'));
+    settings.setWorkspaceRoot(root);
+    const files=new FileService(new FileRepository(db),settings);
+    const a='02.9901.010.0201001';
+    const b='02.9901.010.0201002';
+    for(const [batch,code] of [['00.首批大货',a],['01.20260610',b],['02.20260620',a]]) {
+      const path=join(root,'隔离测试','V3TEST-S4','03.量产后的变更文件（已量产的产品看最新日期）',batch);
+      mkdirSync(path,{recursive:true});
+      writeFileSync(join(path,code+'-铭牌（转曲）.pdf'),'%PDF-1.4\n%%EOF\n');
+      await files.scan();
+    }
+    const id=db.prepare('select id from historical_drawing_numbers where full_code=?').pluck().get(a) as number;
+    new DrawingQueryService(db,()=>root).updateHistoricalStatus(id,'inactive');
+    const row=new DrawingQueryService(db,()=>root).get(-id);
+    expect(row.lifecycle?.events.map(event=>event.kind)).toEqual(['baseline','replaced','restored']);
+    await page.goto(server.url);
+    await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'图号库',exact:true}).click();
+    await page.getByRole('button',{name:a,exact:true}).click();
+    const timeline=page.getByRole('list',{name:'批次生命周期'});
+    await expect(timeline.getByText('2026-06-20',{exact:true})).toBeVisible();
+    await expect(timeline.getByText(b,{exact:true})).toBeVisible();
+    await expect(page.getByRole('list',{name:'系统操作与异常'}).getByText('人工业务状态变更')).toBeVisible();
+    await expect(page.getByText('图号编码外观',{exact:true})).toBeVisible();
+    await timeline.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath('阶段4-实际生命周期时间轴.png')});
+  } finally {
+    db.close();
+    await server.close();
+    rmSync(directory,{recursive:true,force:true});
+  }
+});

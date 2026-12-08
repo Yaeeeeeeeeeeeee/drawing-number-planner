@@ -54,7 +54,8 @@ interface BomCandidateFields {
   colorName: string;
   projectItemId: number;
   projectItemName: string;
-  status: 'reserved' | 'active' | 'inactive';
+  status: 'reserved' | 'active' | 'inactive' | 'voided';
+  lifecycleWarning?: string;
 }
 export type BomCandidate = BomCandidateFields & BomDrawingReference;
 
@@ -67,6 +68,7 @@ interface BomItemRecordFields {
   projectItemId: number;
   projectItemName: string;
   status: 'reserved' | 'active' | 'inactive' | 'voided';
+  lifecycleWarning?: string;
   /** Compatibility-only; every newly saved value is 1. */
   quantity: number;
   effectiveBatchRelativePath: string | null;

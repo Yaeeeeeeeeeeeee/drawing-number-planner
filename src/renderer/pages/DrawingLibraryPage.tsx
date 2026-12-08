@@ -579,6 +579,8 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
   const lifecycle = drawing.lifecycle;
   const latest = lifecycle?.latest;
   const state = lifecycle?.state;
+  const attribution = drawing.v3Evidence;
+  const business = drawingStatusPresentation(drawing);
   return <section className="drawing-detail-group"><h3>03 批次使用记录</h3>
     <h4>已识别的 03 批次</h4>
     {drawing.batchFacts?.length ? <ul role="list" aria-label="已识别的 03 批次" className="drawing-lifecycle-timeline">
@@ -595,7 +597,13 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
       </li>)}
     </ul> : <p className="muted-text">暂无可展示的 03 定稿索引</p>}
     <h4>生命周期判定</h4>
+    {attribution?.code && <dl className="drawing-business-summary">
+      <div><dt>图号编码外观</dt><dd>{attribution.code.appearanceCode} 号</dd></div>
+      <div><dt>产品及外观归属</dt><dd>{attribution.judgment === 'determined'
+        ? '已有归属证据' : attribution.judgment === 'confirmation-required' ? '存在冲突，待确认' : '证据未齐'}</dd></div>
+    </dl>}
     <dl className="drawing-business-summary">
+      <div><dt>业务状态</dt><dd>{business.label}</dd></div>
       <div><dt>版本状态</dt><dd><DrawingVersionBadge state={state}/></dd></div>
       {latest && state === 'current' && <div><dt>当前有效批次</dt><dd>{latest.batchName}</dd></div>}
       {latest && state === 'replaced' && <div><dt>替代图号及批次</dt><dd>{latest.replacementCode ?? '未记录'} · {latest.batchName}</dd></div>}
@@ -604,14 +612,16 @@ function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
     </dl>
     {lifecycle?.events.length ? (
       <ol className="drawing-lifecycle-timeline" aria-label="批次生命周期" role="list">
-        {lifecycle.events.map(event => {
+        {lifecycle.events.map((event, index) => {
           const current = state === 'current' && event.batchId === latest?.batchId && event.kind === latest.kind;
           const tone = current ? 'current' : event.kind === 'replaced' ? 'replaced' : 'history';
           return (
-            <li key={`${event.batchId}:${event.kind}`} data-tone={tone}>
+            <li key={`${event.batchId}:${event.kind}:${index}`} data-tone={tone}>
               <div className="drawing-lifecycle-event">
                 <strong>{event.batchName}</strong>
                 <span className="drawing-lifecycle-event-label">{lifecycleLabels[event.kind]}</span>
+                {event.sequenceNumber != null && <span>序号 {event.sequenceNumber}</span>}
+                {event.businessDate && <time dateTime={event.businessDate}>{event.businessDate}</time>}
                 {current && <span className="drawing-lifecycle-event-label">当前批次</span>}
               </div>
               {event.replacementCode && <div className="drawing-lifecycle-replacement">替代图号 <strong>{event.replacementCode}</strong></div>}

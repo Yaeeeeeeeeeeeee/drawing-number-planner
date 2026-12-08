@@ -395,7 +395,7 @@ export class FileService {
       }
       const { missing, historicalRegistered, lifecycle, scan: completedScan } = this.repository.replaceScan(
         records, historicalCodes, scannedAt, undefined, pdfWorkspaceKey(workspaceRoot), scope, [...directories.keys()].map(path => relative(workspaceRoot, path)),
-        emptyDirectories, confirmedEmptyToken,
+        emptyDirectories, confirmedEmptyToken, new Set(records.map(row => row.pathKey!)),
       );
       const result: FileScanSummary = { total: records.length,
         matched: records.filter((file) => file.matchStatus === 'matched').length,

@@ -35,7 +35,7 @@ export class DrawingLifecycleStore {
   constructor(private readonly db: PlannerDatabase, private readonly reportIssue?: (reason:string) => void) {}
 
   /** The caller supplies observations from a successful traversal. Incomplete attribution only supports positive evidence. */
-  observe(workspace: string, scope: string, batches: readonly VerifiedDrawingBatch[], time: string, evidence = { complete: true }): void {
+  observe(workspace: string, scope: string, batches: readonly VerifiedDrawingBatch[], time: string, evidence: { complete: boolean; strict?: boolean } = { complete: true }): void {
     this.db.transaction(() => {
       const head = this.db.prepare('select batch_id as id, reason from drawing_lifecycle_heads where workspace=? and scope=?')
         .get(workspace, scope) as { id: number; reason: string | null } | undefined;
@@ -72,6 +72,10 @@ export class DrawingLifecycleStore {
       const sequence = batches.every(batch => batch.sequenceNumber !== null && Number.isFinite(batch.sequenceNumber));
       const rank = (batch: VerifiedDrawingBatch) => sequence ? batch.sequenceNumber! : Date.parse(batch.businessDate!);
       const ordered = [...batches].sort((a,b) => rank(a)-rank(b));
+      if (evidence.strict && new Set(ordered.map(rank)).size !== ordered.length) {
+        this.flagScope(workspace, scope, '无法确定批次业务顺序', time);
+        return;
+      }
       const oldHead = head ? observed.get(head.id)! : ordered[0];
       if (batches.some(batch => batch.id !== oldHead.id && rank(batch) === rank(oldHead))) {
         this.flagScope(workspace, scope, '当前有效批次的顺序不唯一', time);
@@ -92,7 +96,11 @@ export class DrawingLifecycleStore {
       const alreadyAppeared = this.db.prepare(`select 1 from drawing_lifecycle_events
         where workspace=? and scope=? and origin=? and record_id=? and kind='appeared' and batch_id=?`);
       const activate = (drawing: BatchDrawing, batch: VerifiedDrawingBatch) =>
-        Boolean(alreadyAppeared.get(workspace,scope,drawing.origin,drawing.id,batch.id)) || this.writeStatus(drawing, true);
+        Boolean(alreadyAppeared.get(workspace,scope,drawing.origin,drawing.id,batch.id))
+        || (!evidence.strict || !this.isManualSuspension(drawing)) && this.writeStatus(drawing, true);
+      const hasUnresolvedConflict = () => evidence.strict && Boolean(this.db.prepare(
+        "select 1 from drawing_lifecycle_events where workspace=? and scope=? and kind='pending' limit 1",
+      ).get(workspace,scope));
 
       if (!evidence.complete) {
         if (!head) {
@@ -143,6 +151,13 @@ export class DrawingLifecycleStore {
             if (change.kind === 'replaced') event(change.current, 'pending', batch);
             continue;
           }
+          if (hasUnresolvedConflict()) {
+            const affected = change.kind === 'pending' ? [...change.previous,...change.current]
+              : change.kind === 'cancelled' ? [change.previous]
+              : change.kind === 'replaced' ? [change.previous,change.current] : [change.current];
+            for (const drawing of affected) event(drawing,'pending',batch);
+            continue;
+          }
           switch (change.kind) {
             case 'continued': event(change.current, 'continued', batch); break;
             case 'cancelled':
@@ -150,6 +165,7 @@ export class DrawingLifecycleStore {
               break;
             case 'replaced':
               if (activate(change.current, batch)) {
+                if (evidence.strict) this.writeStatus(change.previous, false);
                 event(change.previous, 'replaced', batch, change.current);
                 event(change.current, this.hasEarlierUse(workspace, scope, change.current) ? 'restored' : 'appeared', batch);
               } else {
@@ -172,11 +188,24 @@ export class DrawingLifecycleStore {
     }).immediate();
   }
 
+  private isManualSuspension(drawing: BatchDrawing): boolean {
+    const table = drawing.origin === 'planned' ? 'drawing_numbers' : 'historical_drawing_numbers';
+    const business = this.db.prepare(`select status from ${table} where id=?`).pluck().get(drawing.id);
+    if (business !== 'voided' && business !== 'inactive') return false;
+    const manual = this.db.prepare(`select new_status as status,recorded_at as time
+      from drawing_lifecycle_status_events where origin=? and record_id=? order by id desc limit 1`)
+      .get(drawing.origin,drawing.id) as {status:string;time:string}|undefined;
+    if (manual?.status === 'voided' || manual?.status === 'inactive') return true;
+    // Unattributed legacy suspensions cannot safely be treated as automation-owned.
+    return !this.db.prepare(`select 1 from drawing_lifecycle_events where origin=? and record_id=?
+      and kind in ('cancelled','replaced') and instr(scope,'|v3:')>0 order by id desc limit 1`).get(drawing.origin,drawing.id);
+  }
+
   knownScopes(workspace: string, directory: string): string[] {
     const prefix = directory + '|slot:';
     return this.db.prepare(`select scope from drawing_lifecycle_heads
-      where workspace=? and (scope=? or substr(scope,1,?)=?)`)
-      .pluck().all(workspace,directory,prefix.length,prefix) as string[];
+      where workspace=? and (scope=? or substr(scope,1,?)=? or substr(scope,1,?)=?)`)
+      .pluck().all(workspace,directory,prefix.length,prefix,directory.length+4,directory+'|v3:') as string[];
   }
 
   recordPending(workspace: string, origin: BatchDrawing['origin'], id: number, reason: string, time: string): void {

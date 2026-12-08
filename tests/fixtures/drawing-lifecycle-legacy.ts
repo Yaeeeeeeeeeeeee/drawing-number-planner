@@ -15,7 +15,7 @@ export function legacyLifecycleFixture(db: PlannerDatabase, directory: string) {
   migrateDatabase(db, migration);
   const tables = db.prepare("select name from sqlite_master where type='table' and name like 'drawing_lifecycle_%'").pluck().all() as string[];
   for (const table of tables) db.exec(`drop table "${table}"`);
-  db.exec('delete from schema_migrations where version=28');
+  db.exec('delete from schema_migrations where version>=28');
 
   const dictionary = new DictionaryService(db);
   const brand = dictionary.create({ type:'brand',code:'02',name:'合成品牌' }).id;

@@ -67,6 +67,7 @@ it('derives lifecycle from real closed directories, including an observed empty 
       kind:'replaced',replacementId:replacement.id,replacementCode,batchName:'02.20260202',
     }});
     expect(lifecycle.read('planned',replacement.id).state).toBe('current');
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('voided');
     expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
     write('03.20260303');
     await service.scan();
@@ -94,7 +95,8 @@ it('derives lifecycle from real closed directories, including an observed empty 
     expect(lifecycle.read('planned',id)).toMatchObject({state:'cancelled',latest:{batchName:'04.20260404'}});
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('voided');
     expect(db.prepare('select * from bom_items where bom_version_id=?').all(saved.id)).toEqual(historicalItems);
-    expect(()=>bom.saveVersion({...bomInput,businessChangeDate:'2026-02-02',expectedCurrentVersionId:saved.id})).toThrow(/停用|作废/);
+    expect(bom.saveVersion({...bomInput,businessChangeDate:'2026-02-02',expectedCurrentVersionId:saved.id}).version.items[0])
+      .toMatchObject({lifecycleWarning:expect.stringContaining('取消使用')});
     write('05.20260505');
     await service.scan();
     expect(lifecycle.read('planned',id).events.map(e=>e.kind)).toEqual(['baseline','replaced','restored','cancelled','restored']);
@@ -134,22 +136,13 @@ it('derives lifecycle from real closed directories, including an observed empty 
     expect(lifecycle.read('planned',second.id).events).toEqual([]);
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('reserved');
     await service.scan();
-    expect(lifecycle.read('planned',second.id).events.map(event=>event.kind)).toEqual(['appeared']);
+    expect(lifecycle.read('planned',second.id).events).toEqual([]);
     expect(lifecycle.read('planned',second.id).state).toBe('pending');
-    expect(lifecycle.read('planned',id).state).toBe('pending');
-    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('active');
+    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('reserved');
     expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
-    expect(db.prepare("select json_type(snapshot) from drawing_lifecycle_batches order by batch_id desc limit 1").pluck().get()).toBe('object');
-    expect(db.prepare('select batch_id from drawing_lifecycle_heads').pluck().get()).not.toBe(lifecycle.read('planned',second.id).events[0].batchId);
-
-    db.prepare("update drawing_numbers set status='voided' where id=?").run(second.id);
+    expect(db.prepare('select count(*) from drawing_lifecycle_traversal').pluck().get()).toBeGreaterThan(0);
     await service.scan();
-    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(second.id)).toBe('voided');
-    expect(lifecycle.read('planned',second.id).events).toHaveLength(1);
-    writeFileSync(unresolved,'%PDF 已处理批次的文件发生改变');
-    await service.scan();
-    expect(lifecycle.read('planned',second.id).latest?.reason).toBe('已处理批次的文件清单发生变化');
-    expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(id)).toBe('active');
+    expect(lifecycle.read('planned',second.id).events).toEqual([]);
 
     const archived=join(dir,'archived-fixture');
     renameSync(base,archived);

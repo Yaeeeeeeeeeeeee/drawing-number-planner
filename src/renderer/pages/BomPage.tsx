@@ -34,9 +34,9 @@ const fromItem = (item: BomItemView, clientId: string, projects: DictionaryItemV
   showQrCodes: item.qrCodes.length > 0, candidates: [{ ...(item.origin === 'planned'
     ? { origin: 'planned' as const, drawingId: item.drawingId } : { origin: 'historical' as const, historicalDrawingId: item.historicalDrawingId }),
     fullCode: item.fullCode, displayName: item.displayName, projectItemId: item.projectItemId,
-    projectItemName: item.projectItemName, status: item.status }], candidatesLoaded: true });
+    projectItemName: item.projectItemName, status: item.status, lifecycleWarning:item.lifecycleWarning }], candidatesLoaded: true });
 
-const includeCurrentVoidedCandidate = (row: DraftRow, candidates: BomCandidateView[]): DraftCandidate[] => {
+const includeCurrentCandidate = (row: DraftRow, candidates: BomCandidateView[]): DraftCandidate[] => {
   const selected = row.candidates.find((candidate) => candidateKey(candidate) === row.drawingId);
   return selected && !candidates.some((candidate) => candidateKey(candidate) === candidateKey(selected)) ? [selected, ...candidates] : candidates;
 };
@@ -118,7 +118,7 @@ export function BomPage({ api: realApi, target }: { api: PlannerApi; target?:{pr
         } catch { previous = null; previousError = '上一版附件读取失败，暂不能沿用；可保留本次附件或上传替换。'; }
       }
       const draftRows = (copySource && copyCompleted.current !== copySource.id ? copySource : current)?.items.map((item) => fromItem(item, `bom-row-${nextRow.current++}`, projects, editingId === null)) ?? [];
-      await Promise.all(draftRows.map((row) => loadCandidatesFor(Number(productId), row.projectItemId, row.usesWhiteMaterial).then((items) => { row.candidates = includeCurrentVoidedCandidate(row, items); row.candidatesLoaded = true; })));
+      await Promise.all(draftRows.map((row) => loadCandidatesFor(Number(productId), row.projectItemId, row.usesWhiteMaterial).then((items) => { row.candidates = includeCurrentCandidate(row, items); row.candidatesLoaded = true; })));
       if (requestId.current !== currentRequest) return; setBase(current); setPredecessor(previous); setRows(draftRows); setQrCandidates(qrs); setLoadedSelection(selectionKey); if (previousError) setError(previousError);
       if (editingId !== null && current) setBusinessChangeDate(current.businessChangeDate ?? '');
     }).catch((reason) => { if (requestId.current === currentRequest) setError(reason instanceof Error ? reason.message : 'BOM 加载失败'); })
@@ -131,7 +131,7 @@ export function BomPage({ api: realApi, target }: { api: PlannerApi; target?:{pr
   const invalidate = () => { setSavedMessage(''); setNeedsRefresh(false); setError(''); };
   const loadCandidates = (row: DraftRow, projectItemId: string, usesWhiteMaterial: boolean) => {
     if (!productId || !projectItemId) return; const serial = (candidateRequests.current[row.clientId] ?? 0) + 1; candidateRequests.current[row.clientId] = serial;
-    void loadCandidatesFor(Number(productId), projectItemId, usesWhiteMaterial).then((candidates) => { if (candidateRequests.current[row.clientId] === serial) setRows((current) => current.map((item) => item.clientId === row.clientId ? { ...item, candidates: includeCurrentVoidedCandidate(item, candidates), candidatesLoaded: true } : item)); }).catch((reason) => setError(reason instanceof Error ? reason.message : '候选图号加载失败'));
+    void loadCandidatesFor(Number(productId), projectItemId, usesWhiteMaterial).then((candidates) => { if (candidateRequests.current[row.clientId] === serial) setRows((current) => current.map((item) => item.clientId === row.clientId ? { ...item, candidates: includeCurrentCandidate(item, candidates), candidatesLoaded: true } : item)); }).catch((reason) => setError(reason instanceof Error ? reason.message : '候选图号加载失败'));
   };
   const changeProject = (row: DraftRow, value: string) => { setRows((current) => current.map((item) => item.clientId === row.clientId ? { ...item, projectItemId: value, drawingId: '', candidates: [], candidatesLoaded: false, imageAsset: null, diagramAsset: null, reuseImage: false, reuseDiagram: false, previousImageName: null, previousDiagramName: null, qrCodeIds: [], inactiveQrCodes: [] } : item)); invalidate(); loadCandidates(row, value, row.usesWhiteMaterial); };
   const changeMainCategory = (row: DraftRow, value: string) => { setRows((current) => current.map((item) => item.clientId === row.clientId
@@ -139,13 +139,8 @@ export function BomPage({ api: realApi, target }: { api: PlannerApi; target?:{pr
       imageAsset: null, diagramAsset: null, reuseImage: false, reuseDiagram: false,
       previousImageName: null, previousDiagramName: null, qrCodeIds: [], inactiveQrCodes: [] } : item)); invalidate(); };
   const changeWhite = (row: DraftRow, value: boolean) => { setRows((current) => current.map((item) => item.clientId === row.clientId ? { ...item, usesWhiteMaterial: value, drawingId: '', candidates: [], candidatesLoaded: false } : item)); invalidate(); loadCandidates(row, row.projectItemId, value); };
-  const complete = useMemo(() => Boolean(loaded && productId && (editingId !== null ? base?.id === editingId && base.productId === Number(productId) && (businessChangeDate || base.businessChangeDate === null) : businessChangeDate) && rows.length > 0 && rows.every((row) => {
-    const selected = row.candidates.find((candidate) => candidateKey(candidate) === row.drawingId);
-    const retained = editingId !== null && base?.items.some((item) => String(item.projectItemId) === row.projectItemId
-      && candidateKey(item) === row.drawingId && item.usesWhiteMaterial === row.usesWhiteMaterial);
-    return row.mainCategoryId && row.projectItemId && row.drawingId && (selected?.status !== 'voided' || retained)
-      ;
-  })), [loaded, productId, businessChangeDate, entryMode, rows, editingId, base]);
+  const complete = useMemo(() => Boolean(loaded && productId && (editingId !== null ? base?.id === editingId && base.productId === Number(productId) && (businessChangeDate || base.businessChangeDate === null) : businessChangeDate) && rows.length > 0 && rows.every(row => row.mainCategoryId && row.projectItemId && row.drawingId)),
+    [loaded, productId, businessChangeDate, rows, editingId, base]);
   const changeField = (row: DraftRow, field: keyof DraftRow, value: string | boolean) => {
     setRows(current => current.map(item => {
       if (item.clientId !== row.clientId) return item;
@@ -160,9 +155,7 @@ export function BomPage({ api: realApi, target }: { api: PlannerApi; target?:{pr
   };
   // Presentation only: mirror the existing complete predicate, without adding validation.
   const blockers = rows.flatMap((row, index) => {
-    const selected = row.candidates.find((item) => candidateKey(item) === row.drawingId);
-    const retained = editingId !== null && base?.items.some((item) => String(item.projectItemId) === row.projectItemId && candidateKey(item) === row.drawingId && item.usesWhiteMaterial === row.usesWhiteMaterial);
-    const fields = [!row.mainCategoryId && '主类别：请选择', !row.projectItemId && '项目：请选择', !row.drawingId && '图号：请选择', selected?.status === 'voided' && !retained && '图号：原引用已作废，请选择可用图号'].filter(Boolean);
+    const fields = [!row.mainCategoryId && '主类别：请选择', !row.projectItemId && '项目：请选择', !row.drawingId && '图号：请选择'].filter(Boolean);
     return fields.map((reason) => `项目 ${index + 1} · ${reason}`);
   });
   if (!businessChangeDate && (editingId === null || base?.businessChangeDate !== null)) blockers.unshift('业务变更日期：请选择');
@@ -176,13 +169,13 @@ export function BomPage({ api: realApi, target }: { api: PlannerApi; target?:{pr
     if (editingId !== null && (saved.version.id !== editingId || saved.version.productId !== base!.productId || saved.version.createdAt !== base!.createdAt || saved.version.previousVersionId !== base!.previousVersionId || saved.version.versionNumber !== base!.versionNumber || saved.version.businessChangeDate !== (businessChangeDate || base!.businessChangeDate))) throw Error('保存返回的 BOM 身份或业务日期不匹配，请重新查询核对；未调用新增');
     setBase(saved.version);
     if (editingId !== null) {
-      historyRequest.current += 1; setBase(saved.version); setHistoryDetail(saved.version); setSavedMessage('BOM 修改已保存'); setMode('query');
+      historyRequest.current += 1; setBase(saved.version); setHistoryDetail(saved.version); setSavedMessage(['BOM 修改已保存', ...saved.version.items.flatMap(item=>item.lifecycleWarning ? [item.fullCode+' '+item.lifecycleWarning] : [])].join(' · ')); setMode('query');
       try { setQueryResults(await api.queryBomVersions(queryFilters())); } catch { setError('BOM 修改已保存，但列表刷新失败，请重新查询；不要重复保存'); }
       return;
     }
     candidateRequests.current = {}; setRows([]); setPredecessor(null); setNeedsRefresh(false);
     copyCompleted.current = copySource?.id ?? null;
-    setSavedMessage('当前 BOM 已保存');
+    setSavedMessage(['当前 BOM 已保存', ...saved.version.items.flatMap(item=>item.lifecycleWarning ? [item.fullCode+' '+item.lifecycleWarning] : [])].join(' · '));
   } catch (reason) { setError(reason instanceof Error ? reason.message : 'BOM 保存失败'); setNeedsRefresh(reason instanceof ApiError && reason.code === 'BOM_STALE'); } finally { saving.current = false; setBusy(false); } };
   const queryFilters = () => ({ ...(queryProductId ? { productId: Number(queryProductId) } : {}), ...(queryMainCategoryId ? { mainCategoryId: Number(queryMainCategoryId) } : {}), ...(queryFrom ? { businessDateFrom: queryFrom } : {}), ...(queryTo ? { businessDateTo: queryTo } : {}), ...(queryProjectId ? { projectItemId: Number(queryProjectId) } : {}), ...(queryFullCode.trim() ? { fullCode: queryFullCode.trim() } : {}) });
   const query = async () => { window.clearTimeout(queryTimer.current); const serial = ++historyRequest.current; setBusy(true); setError(''); setHistoryDetail(null); try { const results = await (api.queryAppearanceBoms ? api.queryAppearanceBoms(queryFilters()) : api.queryBomVersions(queryFilters())); if (historyRequest.current === serial) setQueryResults(results); } catch (reason) { if (historyRequest.current === serial) setError(reason instanceof Error ? reason.message : 'BOM 查询失败'); } finally { if (historyRequest.current === serial) setBusy(false); } };
@@ -200,7 +193,6 @@ export function BomPage({ api: realApi, target }: { api: PlannerApi; target?:{pr
     const unmappedItem = source.items.find(item => {
       const batch = batches.find(candidate => candidate.id === item.effectiveMaterialBatchId && candidate.productId === source.productId);
       return !projects.some(project => project.id === item.projectItemId && mainCategories.some(category => category.id === project.parentId))
-        || item.status === 'voided'
         || new Set(item.assets.map(asset => asset.role)).size !== item.assets.length
         || (item.effectiveMaterialBatchId === null ? Boolean(item.effectiveBatchName || item.effectiveBatchRelativePath)
           : !batch?.isPresent || batch.name !== item.effectiveBatchName || batch.relativePath !== item.effectiveBatchRelativePath);

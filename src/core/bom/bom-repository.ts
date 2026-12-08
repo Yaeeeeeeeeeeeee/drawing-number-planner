@@ -1,3 +1,4 @@
+import { drawingLifecycleWarning } from '../drawings/drawing-lifecycle-warning.js';
 import { listRawProductIds } from '../products/appearance-identity.js';
 import type { PlannerDatabase } from '../../db/database.js';
 import type { BomAssetRole, BomCandidate, BomCandidateInput, BomDrawingReference, BomItemRecord, BomQueryFilters, BomQrCodeRecord,
@@ -103,6 +104,12 @@ export class BomRepository {
       .run(batch.id, batch.relativePath, batch.productId).changes;
   }
 
+  private withLifecycleWarning<T extends BomCandidate>(item:T): T {
+    const id = item.origin === 'planned' ? item.drawingId : item.historicalDrawingId;
+    const warning = drawingLifecycleWarning(this.db,item.origin,id,item.status);
+    return warning ? {...item,lifecycleWarning:warning} : item;
+  }
+
   getVersion(id: number): BomVersionDetail | undefined {
     const row = this.db.prepare(`${versionSelect} where version.id = ? and version.deleted_at is null`).get(id) as VersionRow | undefined;
     if (!row) return undefined;
@@ -123,7 +130,7 @@ export class BomRepository {
         and historical_color.code = historical.color_code
       join dictionary_items project_item on project_item.id = item.project_item_id
       where item.bom_version_id = ? and item.deleted_at is null order by item.project_item_id`).all(id) as ItemRow[];
-    return { ...mapSummary(row), items: items.map((item) => ({ ...mapItem(item), assets: this.listItemAssets(item.bom_item_id),
+    return { ...mapSummary(row), items: items.map((item) => ({ ...this.withLifecycleWarning(mapItem(item)), assets: this.listItemAssets(item.bom_item_id),
       qrCodes: this.listItemQrCodes(item.bom_item_id) })) };
   }
 
@@ -201,11 +208,11 @@ export class BomRepository {
       from drawing_numbers drawing join dictionary_items color on color.id = drawing.color_id
       join dictionary_items project_item on project_item.id = drawing.project_item_id
       where drawing.product_id ${productClause} and drawing.project_item_id = ? ${whiteClause} ${bindingClause}
-        and drawing.deleted_at is null and drawing.status in ('reserved', 'active')
+        and drawing.deleted_at is null and drawing.status in ('reserved', 'active', 'voided')
       order by drawing.sequence desc, drawing.id desc`).all(...values) as BomCandidate[];
-    if ((input.entryMode ?? 'current') !== 'historical') return planned;
+    if ((input.entryMode ?? 'current') !== 'historical') return planned.map(item=>this.withLifecycleWarning(item));
     const project = this.getProjectCodes(input.projectItemId);
-    if (!project) return planned;
+    if (!project) return planned.map(item=>this.withLifecycleWarning(item));
     const historicalWhiteClause = input.usesWhiteMaterial ? 'and historical.color_code = ?' : '';
     const historicalValues = input.usesWhiteMaterial
       ? [...productIds, project.mainCategoryCode, project.projectItemCode, whiteColorCode]
@@ -221,7 +228,7 @@ export class BomRepository {
         ${historicalWhiteClause} ${historicalBindingClause} and historical.deleted_at is null and historical.status in ('active', 'inactive')
       order by historical.sequence desc, historical.id desc`)
       .all(input.projectItemId, input.projectItemId, ...historicalValues) as BomCandidate[];
-    return [...planned, ...historical];
+    return [...planned, ...historical].map(item=>this.withLifecycleWarning(item));
   }
 
   insertVersion(productId: number, versionNumber: number, previousVersionId: number | null,

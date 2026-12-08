@@ -901,7 +901,7 @@ describe('batch-first V2 workflow',()=>{
     for(const id of ids){const path=(db.prepare('select relative_path as path from pdf_files where id=?').get(id) as {path:string}).path;expect(createHash('sha256').update(readFileSync(join(workspace,path))).digest('hex')).toBe(before.get(id));}
   },30000);
 
-  it('blocks a lifecycle-cancelled historical drawing from new V2 exports and preserves prior exports', async () => {
+  it('warns on a lifecycle-cancelled historical drawing in new V2 exports and preserves prior exports', async () => {
     const input=ready();
     const preview=service.previewPackage(input);
     expect(preview.items[0].selectable).toBe(true);
@@ -914,8 +914,36 @@ describe('batch-first V2 workflow',()=>{
     const lifecycle=new DrawingLifecycleStore(db);
     lifecycle.observe('fixture','product',[baseline],now);
     lifecycle.observe('fixture','product',[baseline,later],now);
-    expect(service.previewPackage(input).items[0]).toMatchObject({pdfFileId:pdfId,selectable:false});
+    expect(service.previewPackage(input).items[0]).toMatchObject({pdfFileId:pdfId,selectable:true,lifecycleWarning:expect.stringContaining('取消使用')});
     expect(service.historyDetail(original.id)).toEqual(history);
+  });
+  it.each(['manual','replaced','cancelled'] as const)('continues to export %s drawings through both request modes with a warning', async state => {
+    const current = ready();
+    const originalRequest = request();
+    const id = db.prepare('select historical_drawing_id from pdf_files where id=?').pluck().get(pdfId) as number;
+    const drawing = {id,origin:'historical' as const,productId,appearanceVersionId:current.appearanceVersionId,
+      mainCategoryId:4,projectItemId:1,colorCode:'0'};
+    const baseline = {id:1,name:'01',sequenceNumber:1,businessDate:null,fingerprint:'one',drawings:[drawing]};
+    const next = {id:2,name:'02',sequenceNumber:2,businessDate:null,fingerprint:'two',
+      drawings:state==='replaced' ? [{...drawing,id:id+1000}] : []};
+    const lifecycle = new DrawingLifecycleStore(db);
+    lifecycle.observe('fixture','product',[baseline],now);
+    if (state==='replaced') {
+      db.exec(`insert into historical_drawing_numbers(id,full_code,brand_code,product_size_code,appearance_code,color_code,
+        main_category_code,project_item_code,sequence,first_seen_at,last_seen_at)
+        values(${id+1000},'02.0209.010.0401999','02','0209','01','0','04','01',999,'x','x')`);
+    }
+    if (state!=='manual') lifecycle.observe('fixture','product',[baseline,next],now);
+    else db.prepare("update historical_drawing_numbers set status='inactive' where id=?").run(id);
+    const label = {manual:'已停用',replaced:'已被替代',cancelled:'已取消使用'}[state];
+    for (const input of [originalRequest,current]) {
+      const preview=service.previewPackage(input);
+      const item=preview.items.find(row=>row.pdfFileId===pdfId)!;
+      expect(item).toMatchObject({selectable:true,lifecycleWarning:expect.stringContaining(label)});
+      const preflight=service.preflightPackage({...input,previewToken:preview.previewToken,selectedPdfFileIds:[pdfId]});
+      expect(preflight.blockingErrors).toEqual([]);
+      expect(preflight.warnings).toContainEqual(expect.stringContaining(label));
+    }
   });
   it('regenerates from immutable history into a new record after rechecking actual source hashes',async()=>{
     const input=ready();const preview=service.previewPackage(input);

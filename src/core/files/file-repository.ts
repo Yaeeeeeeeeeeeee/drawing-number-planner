@@ -159,7 +159,7 @@ export class FileRepository {
   scanChanges(id: number): FileScanChangesView | null { return this.history.changes(id); }
 
   replaceScan(records: FileScanRecord[], historicalCodes: HistoricalDrawingScanRecord[], scannedAt: string,
-    qrRecords?: QrFileScanRecord[], workspaceKey?: string, scope: FileScanScope = { kind: 'workspace' }, observedDirectories?: readonly string[], emptyDirectories?: ReadonlyMap<string,string>, confirmedEmptyToken?: string): {
+    qrRecords?: QrFileScanRecord[], workspaceKey?: string, scope: FileScanScope = { kind: 'workspace' }, observedDirectories?: readonly string[], emptyDirectories?: ReadonlyMap<string,string>, confirmedEmptyToken?: string, traversedPdfPaths?: ReadonlySet<string>): {
     missing: number; historicalRegistered: number; scan: FileScanRunView; lifecycle?: ReturnType<typeof reconcileDrawingLifecycleScan>;
   } {
     const directories = scope.kind === 'products' ? normalizeProductDirectories(scope.productDirectories) : undefined;
@@ -421,7 +421,7 @@ export class FileRepository {
       if (workspaceKey !== undefined) {
         this.management().reconcileMoves(workspaceKey, previous.map(file => ({...file,isPresent:file.isPresent===1})), current, differences, scannedAt, directories);
         this.management().reconcile(workspaceKey, scanRun.id);
-        if (observedDirectories) lifecycle = reconcileDrawingLifecycleScan(this.db, workspaceKey, observedDirectories, scanRun.id, scannedAt, emptyDirectories, confirmedEmptyToken);
+        if (observedDirectories) lifecycle = reconcileDrawingLifecycleScan(this.db, workspaceKey, observedDirectories, scanRun.id, scannedAt, emptyDirectories, confirmedEmptyToken, traversedPdfPaths);
       }
       // Scope changes do not authorize index cleanup. Unobserved legacy paths
       // retain their IDs, presence and historical/manual relationships.

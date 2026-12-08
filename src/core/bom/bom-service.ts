@@ -250,16 +250,13 @@ export class BomService {
       const projects = new Set<number>();
       const validated = input.items.map((item) => {
         const original = previous.items.find((old) => old.projectItemId === item.projectItemId);
-        const plannedId = item.drawingReference?.origin === 'planned' ? item.drawingReference.drawingId : item.drawingId;
-        const retainedPlannedId = original?.origin === 'planned' && original.drawingId === plannedId
-          && original.usesWhiteMaterial === item.usesWhiteMaterial ? plannedId : undefined;
         const keepBatch = original && (item.effectiveMaterialBatchId === undefined
           || (item.effectiveMaterialBatchId !== null && item.effectiveMaterialBatchId === original.effectiveMaterialBatchId))
           && (item.effectiveBatchRelativePath === undefined || item.effectiveBatchRelativePath === original.effectiveBatchRelativePath)
           && (item.effectiveBatchName === undefined || item.effectiveBatchName === original.effectiveBatchName);
         const validatedItem = this.validateItem(keepBatch ? { ...item, effectiveMaterialBatchId: undefined,
           effectiveBatchRelativePath: undefined, effectiveBatchName: undefined } : item,
-        input.productId, projects, input.entryMode ?? 'historical', retainedPlannedId);
+        input.productId, projects, input.entryMode ?? 'historical');
         if (keepBatch) {
           validatedItem.effectiveMaterialBatchId = original.effectiveMaterialBatchId;
           validatedItem.effectiveBatchRelativePath = original.effectiveBatchRelativePath;
@@ -386,7 +383,7 @@ export class BomService {
     if (!context || context.productStatus !== 'active') throw new BomError('PRODUCT_NOT_ACTIVE', '产品不存在或已停用');
   }
 
-  private validateItem(item: BomItemInput, productId: number, projectIds: Set<number>, entryMode: 'current' | 'historical', retainedPlannedId?: number) {
+  private validateItem(item: BomItemInput, productId: number, projectIds: Set<number>, entryMode: 'current' | 'historical') {
     if (projectIds.has(item.projectItemId)) throw new BomError('DUPLICATE_PROJECT', '同一 BOM 不能重复添加项目');
     projectIds.add(item.projectItemId);
     const hasDrawingReference = item.drawingReference !== undefined;
@@ -401,7 +398,6 @@ export class BomService {
       if (!drawing) throw new BomError('DRAWING_NOT_FOUND', '图号不存在');
       if (!this.sameProduct(drawing.productId, productId)) throw new BomError('DRAWING_WRONG_PRODUCT', 'BOM 不允许引用其他型号图号');
       if (drawing.projectItemId !== item.projectItemId) throw new BomError('DRAWING_WRONG_PROJECT', '图号与 BOM 项目不一致');
-      if (drawing.status === 'voided' && drawingReference.drawingId !== retainedPlannedId) throw new BomError('DRAWING_NOT_ELIGIBLE', '已作废图号不能加入 BOM');
       colorCode = drawing.colorCode;
     } else {
       const drawing = this.repository.getHistoricalDrawing(drawingReference.historicalDrawingId);

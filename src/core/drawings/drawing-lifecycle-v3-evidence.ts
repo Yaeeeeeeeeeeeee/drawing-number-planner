@@ -42,10 +42,18 @@ export function readV3DrawingEvidence(db: PlannerDatabase, drawing: DrawingRecor
 
   const directoryEvidence = facts.map(fact => {
     const owner = findBatchProduct(db,parseProductDirectory(fact.productDirectory));
-    const rawProfile = owner.productId === null ? undefined : getProfile.get(owner.productId) as ProductProfile | undefined;
+    const candidates = owner.productId === null && !owner.exited
+      ? db.prepare('select id from products where deleted_at is null').pluck().all() as number[]
+      : owner.productId === null ? [] : [owner.productId];
+    const matches = candidates.filter(id => {
+      const entry = getProfile.get(id) as ProductProfile|undefined;
+      return entry?.sku && toWorkspacePathKey(buildProductDirectory({...entry,sku:entry.sku}))===toWorkspacePathKey(fact.productDirectory);
+    });
+    const rawId = matches.length===1 ? matches[0] : owner.productId;
+    const rawProfile = rawId === null ? undefined : getProfile.get(rawId) as ProductProfile | undefined;
     const matchesDirectory = rawProfile?.sku
       && toWorkspacePathKey(buildProductDirectory({...rawProfile,sku:rawProfile.sku}))===toWorkspacePathKey(fact.productDirectory);
-    const directoryProductId = matchesDirectory && owner.productId !== null ? canonical(owner.productId) : null;
+    const directoryProductId = matchesDirectory && rawId !== null ? canonical(rawId) : null;
     if (fact.productConflict || (rawProfile && !matchesDirectory)) issues.add('directory-product-conflict');
     if (directoryProductId !== null) productIds.add(directoryProductId);
     else gaps.add('directory-product-unverified');

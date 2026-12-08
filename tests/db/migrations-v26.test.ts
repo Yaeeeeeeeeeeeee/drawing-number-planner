@@ -20,14 +20,14 @@ it('upgrades a BLOB-bearing v25 database under a bounded Node heap without seria
   const insert=db.prepare('insert into startup_size_fixture(payload) values(zeroblob(1048576))');for(let i=0;i<128;i++)insert.run();
   await db.backup(join(dir,'planner.db'));db.close();
   const entry=join(dir,'upgrade.cjs');
-  buildSync({stdin:{contents:`import {openDatabase} from './src/db/database';import {migrateDatabase} from './src/db/migrations';const db=openDatabase(process.argv[2]);try{const result=migrateDatabase(db,{databaseExists:true,createBackup(){}});if(result.to!==28||db.prepare('select count(*) as n from startup_size_fixture where length(payload)=1048576').get().n!==128||db.pragma('integrity_check')[0].integrity_check!=='ok'||db.pragma('foreign_key_check').length)throw Error('not preserved');}finally{db.close();}`,resolveDir:resolve('.')},outfile:entry,bundle:true,platform:'node',format:'cjs',external:['better-sqlite3'],banner:{js:`const __nativeRequire=require('node:module').createRequire(${JSON.stringify(resolve('package.json'))});`},plugins:[]});
+  buildSync({stdin:{contents:`import {openDatabase} from './src/db/database';import {migrateDatabase} from './src/db/migrations';const db=openDatabase(process.argv[2]);try{const result=migrateDatabase(db,{databaseExists:true,createBackup(){}});if(result.to!==29||db.prepare('select count(*) as n from startup_size_fixture where length(payload)=1048576').get().n!==128||db.pragma('integrity_check')[0].integrity_check!=='ok'||db.pragma('foreign_key_check').length)throw Error('not preserved');}finally{db.close();}`,resolveDir:resolve('.')},outfile:entry,bundle:true,platform:'node',format:'cjs',external:['better-sqlite3'],banner:{js:`const __nativeRequire=require('node:module').createRequire(${JSON.stringify(resolve('package.json'))});`},plugins:[]});
   // Resolve the installed native module from this project, not the disposable fixture directory.
   const {readFileSync}=await import('node:fs');writeFileSync(entry,readFileSync(entry,'utf8').replaceAll('require("better-sqlite3")','__nativeRequire("better-sqlite3")'));
   const child=spawnSync(process.execPath,['--max-old-space-size=96',entry,join(dir,'planner.db')],{encoding:'utf8',timeout:30000});
   expect({status:child.status,error:child.error?.message,stderr:child.stderr.slice(-1400)}).toEqual({status:0,error:undefined,stderr:''});
  }finally{if(db.open)db.close();rmSync(dir,{recursive:true,force:true});}
 },40000);
-it('upgrades v25 preserving data, indexes, triggers and foreign keys while accepting existing mode',()=>{const db=old();try{const d=new DictionaryService(db),main=d.create({type:'main_category',code:'44',name:'旧类'}),project=d.create({type:'project_item',code:'01',name:'旧项目',parentId:main.id});db.prepare("insert into packaging_project_configs values(?,'none','[]')").run(project.id);db.exec('create index custom_config_mode on packaging_project_configs(mode)');const config=db.prepare('select * from packaging_project_configs').all();const before=snapshot(db);expect(migrateDatabase(db,{databaseExists:true,createBackup(){}})).toEqual({from:25,to:28});expect(db.prepare("select sql from sqlite_master where name='custom_config_mode'").get()).toEqual({sql:(before.find((x:any)=>x.name==='custom_config_mode') as any).sql});expect(db.prepare('select * from packaging_project_configs').all()).toEqual(config);expect(db.pragma('foreign_key_check')).toEqual([]);expect((db.prepare("select sql from sqlite_master where name='packaging_project_configs'").get() as any).sql).toContain("'existing'");}finally{db.close();}});
+it('upgrades v25 preserving data, indexes, triggers and foreign keys while accepting existing mode',()=>{const db=old();try{const d=new DictionaryService(db),main=d.create({type:'main_category',code:'44',name:'旧类'}),project=d.create({type:'project_item',code:'01',name:'旧项目',parentId:main.id});db.prepare("insert into packaging_project_configs values(?,'none','[]')").run(project.id);db.exec('create index custom_config_mode on packaging_project_configs(mode)');const config=db.prepare('select * from packaging_project_configs').all();const before=snapshot(db);expect(migrateDatabase(db,{databaseExists:true,createBackup(){}})).toEqual({from:25,to:29});expect(db.prepare("select sql from sqlite_master where name='custom_config_mode'").get()).toEqual({sql:(before.find((x:any)=>x.name==='custom_config_mode') as any).sql});expect(db.prepare('select * from packaging_project_configs').all()).toEqual(config);expect(db.pragma('foreign_key_check')).toEqual([]);expect((db.prepare("select sql from sqlite_master where name='packaging_project_configs'").get() as any).sql).toContain("'existing'");}finally{db.close();}});
 it('rolls back v26 schema and data on failure',()=>{const db=old();try{db.exec("create trigger fail26 before insert on schema_migrations when new.version=26 begin select raise(abort,'blocked');end");const before=snapshot(db);expect(()=>migrateDatabase(db,{databaseExists:true,createBackup(){}})).toThrow();expect(snapshot(db)).toEqual(before);expect(db.pragma('foreign_key_check')).toEqual([]);}finally{db.close();}});
 it('preserves populated v25 task snapshots, references, schema objects and sequence high-water marks across upgrade and reopen',async()=>{
  const {mkdtempSync,rmSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');
@@ -53,9 +53,9 @@ it('preserves populated v25 task snapshots, references, schema objects and seque
   const objects=(database:ReturnType<typeof openDatabase>)=>database.prepare("select type,name,tbl_name,sql from sqlite_master where type in ('index','trigger') and sql is not null order by type,name").all();
   const sequences=(database:ReturnType<typeof openDatabase>)=>database.prepare('select name,seq from sqlite_sequence order by name').all();
   const before=allRows(source),beforeObjects=objects(source),beforeSequences=sequences(source);expect(source.pragma('foreign_key_check')).toEqual([]);await source.backup(join(dir,'planner.db'));source.close();
-  db=openDatabase(join(dir,'planner.db'));expect(migrateDatabase(db,{databaseExists:true,createBackup(){}})).toEqual({from:25,to:28});
-  const assertPreserved=()=>{for(const table of before)expect(db!.prepare(`select ${table.columns.map(c=>`"${c}"`).join(',')} from "${table.name}" order by rowid`).all()).toEqual(table.rows);expect(objects(db!)).toEqual(beforeObjects);expect(sequences(db!)).toEqual(beforeSequences);expect(db!.pragma('foreign_key_check')).toEqual([]);expect(db!.pragma('integrity_check')).toEqual([{integrity_check:'ok'}]);};
-  assertPreserved();db.close();db=openDatabase(join(dir,'planner.db'));expect(migrateDatabase(db,{databaseExists:true,createBackup(){throw Error('unexpected backup');}})).toEqual({from:28,to:28});assertPreserved();
+  db=openDatabase(join(dir,'planner.db'));expect(migrateDatabase(db,{databaseExists:true,createBackup(){}})).toEqual({from:25,to:29});
+  const assertPreserved=()=>{for(const table of before)expect(db!.prepare(`select ${table.columns.map(c=>`"${c}"`).join(',')} from "${table.name}" order by rowid`).all()).toEqual(table.rows);expect(objects(db!)).toEqual(expect.arrayContaining(beforeObjects));expect(sequences(db!)).toEqual(beforeSequences);expect(db!.pragma('foreign_key_check')).toEqual([]);expect(db!.pragma('integrity_check')).toEqual([{integrity_check:'ok'}]);};
+  assertPreserved();db.close();db=openDatabase(join(dir,'planner.db'));expect(migrateDatabase(db,{databaseExists:true,createBackup(){throw Error('unexpected backup');}})).toEqual({from:29,to:29});assertPreserved();
  }finally{if(source.open)source.close();if(db?.open)db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -63,7 +63,7 @@ it('adds catalog order to v26 without changing existing product rows and rolls b
   const db = old();
   try {
     migrateDatabase(db,{databaseExists:true,createBackup(){}});
-    db.exec("drop table product_catalog_order; drop table drawing_lifecycle_status_events; drop table drawing_lifecycle_events; drop table drawing_lifecycle_heads; drop table drawing_lifecycle_batches; drop table drawing_lifecycle_batch_paths; delete from schema_migrations where version>=27");
+    db.exec("drop table drawing_lifecycle_traversal; drop table product_catalog_order; drop table drawing_lifecycle_status_events; drop table drawing_lifecycle_events; drop table drawing_lifecycle_heads; drop table drawing_lifecycle_batches; drop table drawing_lifecycle_batch_paths; delete from schema_migrations where version>=27");
     const dictionary = new DictionaryService(db);
     const brand = dictionary.create({type:'brand',code:'91',name:'Migration brand'});
     const size = dictionary.create({type:'product_size',code:'9111',name:'Migration size'});
@@ -74,7 +74,7 @@ it('adds catalog order to v26 without changing existing product rows and rolls b
     expect(upgrade).toThrow('blocked');
     expect(db.prepare("select name from sqlite_master where name='product_catalog_order'").get()).toBeUndefined();
     db.exec('drop trigger block27');
-    expect(upgrade()).toEqual({from:26,to:28});
+    expect(upgrade()).toEqual({from:26,to:29});
     expect(db.prepare('select * from products order by id').all()).toEqual(rows);
     expect(db.pragma('foreign_key_check')).toEqual([]);
   } finally { db.close(); }

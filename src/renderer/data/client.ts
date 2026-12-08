@@ -64,6 +64,7 @@ export interface DrawingBomUsageView {
   projectItemId: number; projectItemName: string; quantity: number; usesWhiteMaterial: boolean;
 }
 export interface DrawingDetailView extends DrawingView {
+  v3Evidence?: import("../../core/drawings/drawing-types.js").DrawingDetailRecord["v3Evidence"];
   lifecycle?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView;
   batchFacts?: ReturnType<import("../../core/files/material-batch-service.js").MaterialBatchService["getDrawingBatchFacts"]>;
   firstOccurrenceBatch?:{id:number;name:string}|null;firstBatchAmbiguous?:boolean;
@@ -125,8 +126,9 @@ export type BomEntryModeView = 'current' | 'historical';
 export type BomDrawingReferenceView = { origin: 'planned'; drawingId: number }
   | { origin: 'historical'; historicalDrawingId: number };
 export type BomCandidateView = BomDrawingReferenceView & {
+  lifecycleWarning?: string;
   fullCode: string; displayName: string; projectItemId: number; projectItemName: string;
-  status: 'reserved' | 'active' | 'inactive';
+  status: 'reserved' | 'active' | 'inactive' | 'voided';
 };
 export interface DrawingReferenceSummaryView {
   pdfCount: number; bomCount: number; previousDrawingCount: number; successorCount: number;
@@ -152,6 +154,7 @@ export interface BomArchiveCandidateView { linkId: number; assetId: number; mode
 export interface BomQrCodeView { id: number; name: string; purposeDisplayName: string; status: 'active' | 'inactive'; }
 export interface BomQrCandidateView extends BomQrCodeView { status: 'active'; }
 export type BomItemView = BomDrawingReferenceView & {
+  lifecycleWarning?: string;
   bomItemId: number; fullCode: string; displayName: string;
   projectItemId: number; projectItemName: string; status: 'reserved' | 'active' | 'inactive' | 'voided';
   effectiveMaterialBatchId: number | null; effectiveBatchRelativePath: string | null; effectiveBatchName: string | null;
@@ -271,6 +274,7 @@ export interface OutboundPackageRequestView {
   productId: number; selectedMaterialBatchId: number; materialType: OutboundMaterialTypeView; packageMode: OutboundPackageModeView;
 }
 export interface OutboundPackagePreviewItemView {
+  lifecycleWarning?: string;
   presenceStatus?: import('../../core/files/pdf-presence.js').PdfPresenceStatus;
   contentSha256?:string|null;sizeBytes?:number|null;defaultSelected?:boolean;source?:string;confirmationReason?:string|null;detail?:string|null;
   conversionType?:'source'|'outlined';appearanceVersionId?:number;

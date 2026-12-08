@@ -308,13 +308,12 @@ describe('BomPage product-level BOM', () => {
     await waitFor(() => expect(api.queryBomVersions).toHaveBeenLastCalledWith({ productId:1,mainCategoryId:6,businessDateFrom:'2026-09-02',businessDateTo:'2026-09-30',projectItemId:7,fullCode:'0401001' }));
   });
 
-  it('keeps voided drawings visible for replacement without exposing historical QR editing', async () => {
+  it('keeps inactive drawings selectable and warns without exposing historical QR editing', async () => {
     const api = apiFixture(); api.getCurrentBom.mockResolvedValue(currentWithReferences); api.listBomCandidates.mockResolvedValue([]);
     render(<BomPage api={api as never} />); await selectProduct(false);
-    expect(await screen.findByRole('option', { name: /02\.0404\.010\.0401001.*LOGO.*作废/ })).toBeDisabled();
-    expect(screen.getByText('正式规划 · 作废，需替换')).toBeVisible();
-    expect(screen.getByText('当前引用图号已作废，请选择可用图号替换后再保存。')).toBeVisible();
-    expect(screen.getByRole('button', { name: '保存当前 BOM' })).toBeDisabled();
+    expect(await screen.findByRole('option', { name: /02\.0404\.010\.0401001.*LOGO.*停用/ })).toBeEnabled();
+    expect(screen.getByText('正式规划 · 已停用')).toBeVisible();
+    expect(screen.getByRole('button', { name: '保存当前 BOM' })).toBeEnabled();
     expect(screen.queryByLabelText('第 1 行停用二维码 9')).not.toBeInTheDocument();
   });
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -16,7 +16,7 @@ test('shows a real baseline and specific pending reasons after legacy database u
     config:{dataDir,rendererDir:resolve('dist/renderer'),port:0,requireExistingDatabase:true},
   });
   try {
-    const {scan,a,b,unknown,shared,unmapped,batch} = legacyLifecycleFixture(db,dataDir);
+    const {scan,a,b,unknown,shared,unmapped,batch,production} = legacyLifecycleFixture(db,dataDir);
     await scan.scan();
     const {url} = await controller.start();
     await page.setViewportSize({width:1600,height:1000});
@@ -34,10 +34,11 @@ test('shows a real baseline and specific pending reasons after legacy database u
       await section.scrollIntoViewIfNeeded();
       if (screenshot) await page.screenshot({path:join(output,screenshot),animations:'disabled'});
     };
-    await timeline(a,'当前使用','建立基线','confirmed-historical-baseline.png');
-    await timeline(unknown,'待确认','历史图号缺少已确认的外观版本证据','missing-appearance.png');
-    await timeline(shared,'待确认','图号存在跨外观或共用关系，外观证据不唯一','ambiguous-appearance.png');
     await timeline(unmapped,'待确认','图号的主类别或项目明细未匹配','unmapped-project.png');
+    unlinkSync(join(production,'01.20260101',unmapped+'（转曲）.pdf'));
+    await scan.scan();
+    await timeline(a,'当前使用','建立基线','confirmed-historical-baseline.png');
+    await timeline(shared,'待确认','同一业务槽位存在多个候选或颜色不一致','ambiguous-prefix.png');
     batch('02.20260202',b,unknown);
     batch('03.20260303',a,unknown);
     await scan.scan();
