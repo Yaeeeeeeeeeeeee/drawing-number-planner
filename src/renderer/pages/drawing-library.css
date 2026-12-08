@@ -206,7 +206,11 @@
 .drawing-library-page .drawing-detail-group .drawing-batch-file-row {
   margin:0; padding:5px 10px; min-height:36px; border:0; border-radius:3px;
 }
-.drawing-library-page .drawing-file-batch { display:none; }
+.drawing-library-page .drawing-file-section .drawing-file-batch { gap: 6px; color:#657286; }
+.drawing-library-page .drawing-file-section .drawing-batch-usage {
+  color:inherit; background:none; border:0; padding:0;
+}
+.drawing-library-page .drawing-file-section .drawing-batch-usage.current { color:#306747; }
 .drawing-library-page .drawing-file-section > p { padding: 5px 10px; }
 .drawing-closeout-timeline { position:relative; list-style:none; margin:0; padding:0; }
 .drawing-closeout-timeline > li {
