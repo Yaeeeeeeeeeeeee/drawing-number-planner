@@ -1,0 +1,44 @@
+name: Attach verified Lifecycle V3 Windows installer
+on:
+  push:
+    branches: [codex/publish-lifecycle-v3-ui-415a946]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: 415a946be4a5597fb8f08f32a81b78d7f1c71b1f
+      MERGE: 1c986835a1f7a6fd9906dee0a0b256ee3b510730
+      TAG: v1.7.0-lifecycle-v3.0-415a946
+      RUN: '48245909158'
+      SHA: 64d9d97963fc220de7b9cb355fee4eeac3b20edd94ebc6df732222857d4c11dd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require merged, exact source and successful native validation
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/pulls/5" | jq -e --arg source "$SOURCE" --arg merge "$MERGE" '.merged and .head.sha==$source and .merge_commit_sha==$merge'
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg source "$SOURCE" '.conclusion=="success" and .head_sha==$source and .path==".github/workflows/lifecycle-v3-ui-windows.yml"'
+          gh release view "$TAG" --json isDraft,targetCommitish | jq -e --arg source "$SOURCE" '.isDraft and .targetCommitish==$source'
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifecycle-ui-windows-setup-415a946be4a5597fb8f08f32a81b78d7f1c71b1f
+          run-id: 48245909158
+          github-token: ${{ github.token }}
+          path: native-setup
+      - name: Verify installer hash and attach to draft release
+        run: |
+          set -euo pipefail
+          cd native-setup
+          installer=DrawingNumberPlanner-1.7.0-Lifecycle-V3-415a946-Windows-x64-Setup.exe
+          printf '%s  %s\n' "$SHA" "$installer" | sha256sum -c -
+          printf '%s  %s\n' '3d22009f2d2add2546e628d517a393f44c65692e013c1bb03999bb0bb03c3c36' ../release-evidence/DrawingNumberPlanner-Lifecycle-V3-415a946-Evidence.zip | sha256sum -c -
+          gh release upload "$TAG" "$installer" ../release-evidence/SHA256SUMS.txt ../release-evidence/Acceptance-Report.md ../release-evidence/DrawingNumberPlanner-Lifecycle-V3-415a946-Evidence.zip
+          stat -c '%s %n' "$installer"
