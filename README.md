@@ -2,27 +2,27 @@
 
 ![图号规划器 Drawing Number Planner。让包材设计、图号规划与产品资料管理井然有序。V1.7.0](docs/assets/branding/banner-v1.7.png)
 
-**V1.7.0** · **Windows x64** · **SQLite Schema 27** · **2026-12-01 用户整体验收通过**
+**V1.7.0 · 生命周期 V3.0** · **Windows x64** · **SQLite Schema 30** · **2026-12-09 正式发布**
 
 面向包材设计和资料管理的 Windows 桌面工具。用同一份本地产品档案规划图号、核对设计文件、维护 BOM，并整理可追溯的外发资料。
 
-## 图号库生命周期第二轮候选版
-
-[下载 Windows x64 安装程序（2b61918）](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-2b61918/DrawingNumberPlanner-1.7.0-2b61918-Windows-x64-Setup.exe)
-
-此安装程序用于生命周期专项验收，使用 Schema 28。Windows 实机验收仍待完成。升级前请手动备份数据库，回退旧版时使用升级前的副本。
-
-## 下载 V1.7
+## 下载当前正式版
 
 **[下载 Windows x64 安装程序][exe]**
 
-[版本说明](docs/release-1.7.0.md) · [安装与升级](docs/install-and-upgrade.md) · [SHA256 校验文件][sha]
+[最新正式 Release][latest] · [SHA-256 校验文件][sha] · [开发与验收报告][accept] · [截图和测试证据][evidence]
+
+## 本次更新 · 生命周期 V3.0
+
+- 图号详情统一顶部摘要和 01～05 板块对齐。03 时间轴按实际批次展示首次投入、沿用、替代、恢复与取消使用，定稿 PDF 可按批次展开。
+- 图号库按查询结果中的项目图号数量降序分组，组内按完整图号降序排列。列设置支持逐列显隐及恢复默认布局。
+- 文件名默认隐藏格式后缀，原始文件名、路径及关联保留。统一图号库和时间轴的状态颜色，支持宽、中、窄窗口。
 
 ## 操作演示
 
 ![在 V1.7 中规划图号、切换 PDF 批次、查看二维码用途、核对外发文件和编辑草稿](docs/assets/demo/overview-v1.7.gif)
 
-演示与截图采集自 V1.7 交付源码的隔离运行环境，使用模拟产品、PDF 和邮件数据。
+以下演示与四个工作区截图来自 2026-12-01 的 V1.7 基线，使用模拟产品、PDF 和邮件数据。生命周期 V3.0 的抽屉与图号库实测截图见[截图和测试证据][evidence]。
 
 ## 四个核心工作区
 
@@ -79,31 +79,40 @@
 
 ## 安装与本地数据
 
-1. 系统须为 Windows 10 版本 1809（Build 17763）或更高版本，x64 架构。下载 [V1.7 安装程序][exe]，对照 [SHA256 文件][sha] 校验后运行。
+1. 系统须为 Windows 10 版本 1809（Build 17763）或更高版本，x64 架构。下载 [当前正式版安装程序][exe]，对照 [SHA-256 文件][sha] 校验后运行。
 2. 第一次使用可创建空数据库。升级前先由用户备份，首次启动选择原数据目录中的 `planner.db`，然后检查资料根目录和外发输出路径。
-3. 升级后数据库使用 Schema 27。回退旧版应选用升级前保存的独立副本。
+3. 当前正式版使用 Schema 30。回退旧版应选用升级前保存的独立副本。
 
-数据库保存在用户选择的本机目录。V1.7 不安排日常自动数据库备份。手动备份保存 SQLite 副本，原始 PDF、图片、AIT、设置和附件按各自位置另行保留。高风险操作前由用户确认备份可读、完整且有回退方案。AI 代为执行需获得针对该次操作的明确授权。 [查看安装、升级与恢复步骤](docs/install-and-upgrade.md)
+数据库保存在用户选择的本机目录。V1.7 不安排日常自动数据库备份。手动备份保存 SQLite 副本，原始 PDF、图片、AIT、设置和附件按各自位置另行保留。高风险操作前由用户确认备份可读、完整且有回退方案。AI 代为执行需获得针对该次操作的明确授权。 [V1.7 基线版备份与恢复指南][legacy-install]
 
-## 测试与验收
+## 当前版本测试与验收
 
-| 243 个测试文件 | 2,177 项测试通过 | 10 项 Chromium 回归通过 | Windows 安装验证通过 |
-| :---: | :---: | :---: | :---: |
-| Vitest | Vitest | 最终失败 0 项 | GitHub Actions |
+| 验证 | 结果 |
+| --- | --- |
+| TypeScript 类型检查与正式构建 | 通过 |
+| Vitest 全量 | 2234 项通过，1 项监听器时序断言失败。该文件独立复跑 16 项通过。 |
+| Chromium 全量 | 35 项通过，4 项阶段4已知失败。 |
+| Windows CI | x64 安装、安装文件校验、已安装应用启动及独立空库 Schema 30 验证通过。 |
 
-Typecheck 与 Build 通过。Vitest 允许一次重试，最终失败 0 项。Windows CI 使用隔离测试库。用户于 2026-12-01 通过版本整体验收，各历史需求及用户现场环境的证据范围见报告。 [开发与验收报告][accept] · [Windows Actions][ci]
+当前结果对应构建提交 `415a946`。用户本机验收及 T40 八批原始目录全量遍历待核验。2026-12-01 的用户整体验收对应 V1.7 基线版。 [当前验收报告][accept] · [Windows Actions][ci] · [V1.7 基线验收记录][legacy-accept]
 
 ## 版本与文档
 
 - [完整更新日志](CHANGELOG.md) · [历史 Releases](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases) · [改版前项目档案][archived]
 - [V1.6.2](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.6.2)延续四步规划、制图任务安全结束及 PDF 阅读器，并交付 Schema 26。
-- [V1.7 构建源码][build] · [安装与升级指南](docs/install-and-upgrade.md) · [版本说明](docs/release-1.7.0.md)
+- [当前构建源码][build] · [当前版本说明][release] · [V1.7 基线版说明](docs/release-1.7.0.md)
+- [V1.7 基线版安装与升级回退记录][legacy-install] · [生命周期第二轮历史候选版](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-lifecycle-2b61918)
 
-技术栈为 Electron、React、TypeScript 和 SQLite。V1.7 安装包对应 `codex/dec01-ui` 的固定构建提交。GitHub Release 仍使用原有预发行标记。 [版本说明](docs/release-1.7.0.md)
+技术栈为 Electron、React、TypeScript 和 SQLite。
 
-[exe]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-validation-e49a232/DrawingNumberPlanner-1.7.0-Windows-x64-Setup.exe
-[sha]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-validation-e49a232/SHA256SUMS.txt
-[accept]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/edd3df8396611ddd4e239e8573322884355b711e/docs/v1.7.0-development-and-acceptance.md
-[ci]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/actions/runs/46671782076
-[build]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/commit/e49a2322a811b3076b705746944ae3fa8750fa37
+[latest]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/latest
+[release]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-lifecycle-v3.0-415a946
+[exe]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/DrawingNumberPlanner-1.7.0-Lifecycle-V3-415a946-Windows-x64-Setup.exe
+[sha]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/SHA256SUMS.txt
+[accept]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/Acceptance-Report.md
+[evidence]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/DrawingNumberPlanner-Lifecycle-V3-415a946-Evidence.zip
+[ci]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/actions/runs/48245909158
+[build]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/commit/415a946be4a5597fb8f08f32a81b78d7f1c71b1f
+[legacy-accept]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/edd3df8396611ddd4e239e8573322884355b711e/docs/v1.7.0-development-and-acceptance.md
+[legacy-install]: docs/install-and-upgrade.md
 [archived]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/c30fc224cf213d779d6518db39171582a15fb41a/README.md
