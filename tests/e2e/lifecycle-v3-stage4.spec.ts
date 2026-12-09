@@ -12,6 +12,7 @@ import { openDatabase } from '../../src/db/database';
 import { startServer } from '../../src/server/start-server';
 
 test('shows actual replacement, restoration and manual stop independently in drawing details', async ({page},info) => {
+  test.setTimeout(75_000);
   const directory=mkdtempSync(join(tmpdir(),'stage4-browser-'));
   const server=await startServer({dataDir:directory,port:0,rendererDir:resolve('dist/renderer')});
   const db=openDatabase(join(directory,'planner.db'));
@@ -44,6 +45,26 @@ test('shows actual replacement, restoration and manual stop independently in dra
     await page.setViewportSize({width:1100,height:1840});
     await page.goto(server.url);
     await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'图号库',exact:true}).click();
+    const settingsButton = page.getByRole('button',{name:'列设置',exact:true});
+    const columns = page.locator('table.layout-table thead th');
+    const defaultHeaders = ['选择', '完整图号', '主类别 / 项目', '来源', '关联产品', '颜色', '业务状态', '版本状态', '判断状态', '操作'];
+    const visibleHeaders = () => columns.evaluateAll(headers => headers.map(header => header.getAttribute('aria-label')));
+    expect(await visibleHeaders()).toEqual(defaultHeaders);
+    await settingsButton.click();
+    for (const label of defaultHeaders) {
+      const checkbox = page.getByRole('checkbox',{name:`显示${label}列`,exact:true});
+      await checkbox.uncheck();
+      expect(await visibleHeaders()).not.toContain(label);
+      await checkbox.check();
+    }
+    await page.getByRole('checkbox',{name:'显示来源列',exact:true}).uncheck();
+    await page.reload();
+    await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'图号库',exact:true}).click();
+    expect(await visibleHeaders()).not.toContain('来源');
+    await settingsButton.click();
+    await page.getByRole('button',{name:'恢复默认表格布局',exact:true}).click();
+    expect(await visibleHeaders()).toEqual(defaultHeaders);
+    await page.screenshot({path:info.outputPath('图号库-默认列.png')});
     await page.getByRole('button',{name:a,exact:true}).click();
     const timeline=page.getByRole('list',{name:'批次生命周期'});
     await expect(timeline.getByText('2026-06-20',{exact:true})).toBeVisible();
@@ -59,16 +80,47 @@ test('shows actual replacement, restoration and manual stop independently in dra
       const {left,top}=element.getBoundingClientRect();
       return element.contains(document.elementFromPoint(left+32,top+44));
     })).toBe(true);
-    await panel.screenshot({path:info.outputPath('阶段4-当前使用.png'),animations:'disabled'});
+    await expect(panel.locator('.drawing-version-badge')).toHaveCSS('color','rgb(35, 100, 55)');
+    await expect(timeline.locator('[data-tone="current"]')).toHaveCSS('background-color','rgb(237, 245, 236)');
+    const firstPdf = timeline.locator('details').first();
+    await expect(firstPdf).not.toHaveAttribute('open','');
+    await firstPdf.locator('summary').click();
+    await expect(firstPdf).toContainText(`${a}-铭牌（转曲）`);
+    await expect(firstPdf).not.toContainText('.pdf');
+    await expect(firstPdf.locator('li span')).toHaveAttribute('title',/\.pdf$/);
+    await expect(firstPdf.getByRole('button',{name:'打开位置'})).toBeVisible();
+    await firstPdf.locator('summary').click();
+    for (const [name, width, height] of [
+      ['宽屏',1440,1000], ['参考图尺寸',888,1633], ['窄屏',420,900],
+    ] as const) {
+      await page.setViewportSize({width,height});
+      const geometry = await panel.evaluate(element => {
+        const sections = [...element.querySelectorAll(':scope > .drawing-detail-group')];
+        const summary = element.querySelector('.drawing-detail-overview')!.getBoundingClientRect();
+        return {
+          aligned: sections.every(section => {
+            const bounds = section.getBoundingClientRect();
+            return Math.abs(bounds.left - summary.left) < 2 && Math.abs(bounds.right - summary.right) < 2;
+          }),
+          overflowing: [...element.querySelectorAll<HTMLElement>('.drawing-detail-group, .drawing-batch-file-row, .drawing-closeout-timeline > li')].some(row=>row.scrollWidth > row.clientWidth + 2),
+          viewport: element.getBoundingClientRect().width <= innerWidth,
+        };
+      });
+      expect(geometry).toEqual({aligned:true,overflowing:false,viewport:true});
+      await panel.screenshot({path:info.outputPath(`图号详情-${name}.png`),animations:'disabled'});
+    }
+    await page.setViewportSize({width:1100,height:1840});
     await timeline.getByRole('button',{name:`查看 ${b}`}).click();
     await expect(panel.getByRole('heading',{name:b,exact:true})).toBeVisible();
     await expect(panel.locator('.drawing-version-badge')).toHaveText('已被替代');
+    await expect(panel.locator('.drawing-version-badge')).toHaveCSS('color','rgb(36, 103, 160)');
     await panel.screenshot({path:info.outputPath('阶段4-已被替代.png'),animations:'disabled'});
     query.updateHistoricalStatus(id,'inactive');
     await page.reload();
     await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'图号库',exact:true}).click();
     await page.getByRole('button',{name:a,exact:true}).click();
     await expect(timeline.getByText('人工业务状态变更')).toBeVisible();
+    await expect(panel.locator('.drawing-judgment-note')).toHaveCSS('color','rgb(138, 77, 21)');
     await expect(panel.locator('.drawing-judgment-note')).toContainText(/人工业务状态.*冲突/);
     await panel.screenshot({path:info.outputPath('阶段4-人工停用待确认.png'),animations:'disabled'});
   } finally {

@@ -53,7 +53,7 @@ describe('V5.1 outbound mail draft', () => {
     fireEvent.click(await screen.findByRole('button',{name:'恢复已保存草稿'}));
     expect(screen.getByLabelText('主题')).toHaveValue('我的主题');
     expect(screen.getByLabelText('正文')).toHaveValue('我的正文');
-    expect(screen.getByText(/本次 ZIP/)).toHaveTextContent('本次资料.zip');
+    expect(screen.getByText(/本次 ZIP/)).toHaveTextContent('本次资料');
   });
   it('keeps edits made while a save is pending and preserves input on failure', async () => {
     let resolve!: (value: any) => void;

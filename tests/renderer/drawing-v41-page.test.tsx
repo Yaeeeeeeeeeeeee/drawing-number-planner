@@ -31,5 +31,5 @@ it('shows existing unbatched before/after PDFs without a duplicate historical-fi
  const detail={...record,sourceFiles:[source],outlinedFiles:[outlined],batchUsage:{effectiveCurrentFileIds:[],occurrences:[]}};
  const api={listDictionaries:vi.fn().mockResolvedValue([]),searchDrawings:vi.fn().mockResolvedValue({items:[record],total:1}),getDrawing:vi.fn().mockResolvedValue(detail)};
  render(<DrawingLibraryPage api={api as never}/>);fireEvent.click(await screen.findByRole('button',{name:record.fullCode}));
- const panel=await screen.findByRole('complementary',{name:'图号详情'});expect(within(panel).getByText('source.pdf')).toBeVisible();expect(within(panel).getByText('outlined.pdf')).toBeVisible();expect(within(panel).getAllByText('存在')).toHaveLength(2);expect(within(panel).queryByText('查看历史文件')).not.toBeInTheDocument();
+ const panel=await screen.findByRole('complementary',{name:'图号详情'});expect(within(panel).getByText('source')).toBeVisible();expect(within(panel).getByText('outlined')).toBeVisible();expect(within(panel).getAllByText('存在')).toHaveLength(2);expect(within(panel).queryByText('查看历史文件')).not.toBeInTheDocument();
 });

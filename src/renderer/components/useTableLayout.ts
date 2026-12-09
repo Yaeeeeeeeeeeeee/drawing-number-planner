@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-export interface LayoutColumn {insertAfter?:string;fill?:boolean;key:string;label:string; width?:number; minWidth?:number; align?:'left'|'center'|'right'; locked?:'start'|'end'}
+export interface LayoutColumn {hidden?:boolean;insertAfter?:string;fill?:boolean;key:string;label:string; width?:number; minWidth?:number; align?:'left'|'center'|'right'; locked?:'start'|'end'}
 export function columnAlignment(c:LayoutColumn){
  if(c.align)return c.align;
  if(/^(sku|model|brand|name|fileName|filename)$/i.test(c.key))return 'left';
@@ -67,15 +67,15 @@ export function useTableLayout(tableId:string,columns:LayoutColumn[],available=0
  useEffect(()=>{setLayout(read());},[tableId,signature]);
  useEffect(()=>{try{localStorage.setItem(PREFIX+tableId,JSON.stringify({version:1,...layout}));}catch{/* unavailable storage */}},[tableId,layout]);
  useEffect(()=>{const reset=(e:Event)=>{const id=(e as CustomEvent).detail?.tableId;if(!id||id===tableId)setLayout(normalizeLayout(columns));};window.addEventListener('table-layout:reset',reset);return()=>window.removeEventListener('table-layout:reset',reset);},[tableId,signature]);
- const ordered=layout.order.map(key=>columns.find(c=>c.key===key)!).filter(Boolean);
+ const ordered=layout.order.map(key=>columns.find(c=>c.key===key)).filter((c): c is LayoutColumn=>Boolean(c&&!c.hidden));
  const displayedWidths=fitColumnWidths(ordered,layout.widths,available,layout.fixed);
  const resize=(key:string,width:number,snap=true,baseWidths?:Record<string,number>)=>{
   // A minimum-only layout cannot resize; keep its saved proportions for a wider window.
-  if(available>0&&available<=columns.reduce((sum,c)=>sum+columnMinimum(c),0))return;
+  if(available>0&&available<=ordered.reduce((sum,c)=>sum+columnMinimum(c),0))return;
   const column=columns.find(c=>c.key===key);if(!column)return;
   const recommended=columnDefault(column);
   const next=snap&&Math.abs(width-recommended)<=6?recommended:width;
-  setLayout(previous=>({...previous,fixed:true,widths:redistributeColumnWidths(ordered,baseWidths??fitColumnWidths(ordered,previous.widths,available,previous.fixed),key,next,available)}));
+  setLayout(previous=>({...previous,fixed:true,widths:{...previous.widths,...redistributeColumnWidths(ordered,baseWidths??fitColumnWidths(ordered,previous.widths,available,previous.fixed),key,next,available)}}));
  };
  const move=(key:string,target:string,after=false)=>{if(columns.find(c=>c.key===key)?.locked||columns.find(c=>c.key===target)?.locked||key===target)return;setLayout(previous=>{const order=previous.order.filter(k=>k!==key);order.splice(order.indexOf(target)+(after?1:0),0,key);return{...previous,order};});};
  return {layout,displayedWidths,resize,move,reset:()=>resetTableLayouts(tableId)};

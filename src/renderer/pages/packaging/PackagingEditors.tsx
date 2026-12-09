@@ -1,3 +1,4 @@
+import { displayFileName } from '../../format/pdf-file-name';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
@@ -193,7 +194,7 @@ export function TemplateEditor({api,initial,catalog,lookups,open=true,onSaved,on
               if(files.length!==1||!/\.ait$/iu.test(files[0].name)){setReadError('请拖入一个 .ait 原始文件');return;}
               void chooseFile(()=>api.dropTemplateReference(files[0]));
             }}>
-              <div><strong>{file?.fileName??initial?.fileName??'AIT 原始文件'}</strong><small>{file?.displayPath??initial?.assetRelativePath??'拖入 .ait 文件，或使用文件选择器'}</small></div>
+              <div><strong>{displayFileName(file?.fileName??initial?.fileName??'AIT 原始文件')}</strong><small>{file?.displayPath??initial?.assetRelativePath??'拖入 .ait 文件，或使用文件选择器'}</small></div>
               <button className="secondary-button" type="button" onClick={()=>void chooseFile(()=>api.selectTemplateReference())}>{initial?'重新定位 AIT':'选择 AIT 原始文件'}</button>
               <button className="secondary-button" type="button" disabled={!file&&!initial} onClick={()=>void inspect(file)}>{reading?'读取中…':'读取对象与字体'}</button>
             </div>

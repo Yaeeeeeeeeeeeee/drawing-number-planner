@@ -30,13 +30,28 @@ import {resetTableLayouts} from '../components/useTableLayout';
 import './v4-drawings.css';
 import { QueryFeedback, type QueryState } from '../components/QueryFeedback';
 import { EmptyState } from '../components/EmptyState';
+import { displayFileName } from '../format/pdf-file-name';
 import { DrawingBatchDeletion } from '../components/DrawingBatchDeletion';
 import { openIndexedPdfLocation, openDrawingFileLocation } from '../desktop-files';
 import { createDrawingLibraryMockApi, isDrawingLibraryMockEnabled } from './drawing-library-mock';
 
 const cacheApiIds = new WeakMap<object,number>();
 let nextCacheApiId=1;
-const sourceColumnPreference = 'planner:drawings:show-origin';
+const hiddenColumnsPreference = 'planner:drawings:hidden-columns';
+const drawingColumns = [
+  ['select', '选择'], ['code', '完整图号'], ['category', '主类别 / 项目'], ['origin', '来源'],
+  ['product', '关联产品'], ['color', '颜色'], ['status', '业务状态'], ['versionStatus', '版本状态'],
+  ['judgmentStatus', '判断状态'], ['actions', '操作'],
+] as const;
+type DrawingColumnKey = typeof drawingColumns[number][0];
+function readHiddenColumns(): DrawingColumnKey[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(hiddenColumnsPreference) ?? 'null');
+    return Array.isArray(saved) ? drawingColumns.map(([key]) => key).filter(key => saved.includes(key)) : [];
+  } catch {
+    return [];
+  }
+}
 const drawingLayoutIds = ['drawing-library', 'drawing-library:product', 'drawing-library:origin', 'drawing-library:product:origin'];
 const emptyFilters = { drawingNumber: '', model: '', keyword: '', sku: '', productCategory: '', sourcePresence: 'all', outlinedPresence: 'all', brandId: '', appearanceId: '', mainCategoryId: '', projectItemId: '', colorId: '', materialBatchId: '', batchStatus: '', status: '', deletionState: 'normal', exactDrawingNumber: false };
 
@@ -104,19 +119,14 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   const [options, setOptions] = useState<Record<string, DictionaryItemView[]>>({});
   const [items, setItems] = useState<DrawingView[]>([]); const [total, setTotal] = useState(0);
   const [checkedIds, setCheckedIds] = useState<number[]>([]);
-  const [showOrigin, setShowOrigin] = useState(() => {
-    try { return localStorage.getItem(sourceColumnPreference) === 'true'; }
-    catch { return false; }
-  });
+  const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns);
+  const availableColumns = drawingColumns.filter(([key]) => key !== 'product' || !scope.productId);
   const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
   const columnSettingsButton = useRef<HTMLButtonElement>(null);
-  const changeSourceVisibility = (visible: boolean) => {
-    setShowOrigin(visible);
-    try {
-      if (visible) localStorage.setItem(sourceColumnPreference, 'true');
-      else localStorage.removeItem(sourceColumnPreference);
-    } catch { /* Storage can be unavailable. */ }
-  };
+  useEffect(() => {
+    try { localStorage.setItem(hiddenColumnsPreference, JSON.stringify(hiddenColumns)); }
+    catch { /* Storage can be unavailable. */ }
+  }, [hiddenColumns]);
   const closeColumnSettings = () => {
     setColumnSettingsOpen(false);
     columnSettingsButton.current?.focus();
@@ -124,7 +134,7 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   const resetLayout = () => {
     drawingLayoutIds.forEach(resetTableLayouts);
     window.dispatchEvent(new Event('module-workspace:reset-layout'));
-    changeSourceVisibility(false);
+    setHiddenColumns([]);
     closeColumnSettings();
   };
   const [page, setPage] = useState(1); const pageSize=50;
@@ -176,7 +186,7 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
     ...(selectedScope.kind === 'category' ? { navigationProductCategory: selectedScope.category ?? '' } : {}),
     ...(selectedScope.kind === 'recycle' ? { deletionState: ['deleted-retained', 'deleted-released'].includes(String(values.deletionState)) ? values.deletionState : 'deleted' } : {}),
   });
-  const buildQuery=(values:Record<string,string|number|boolean>,selectedScope:CatalogNavigationScope,requestedPage:number,requestedPageSize:number)=>({...values,...scopeFilters(selectedScope,values),brandId:values.brandId?Number(values.brandId):'',appearanceId:values.appearanceId?Number(values.appearanceId):'',mainCategoryId:selectedScope.mainCategoryId??(values.mainCategoryId?Number(values.mainCategoryId):''),projectItemId:values.projectItemId?Number(values.projectItemId):'',colorId:values.colorId?Number(values.colorId):'',materialBatchId:values.materialBatchId?Number(values.materialBatchId):'',page:requestedPage,pageSize:requestedPageSize});
+  const buildQuery=(values:Record<string,string|number|boolean>,selectedScope:CatalogNavigationScope,requestedPage:number,requestedPageSize:number)=>({...values,...scopeFilters(selectedScope,values),sort:'project-volume',brandId:values.brandId?Number(values.brandId):'',appearanceId:values.appearanceId?Number(values.appearanceId):'',mainCategoryId:selectedScope.mainCategoryId??(values.mainCategoryId?Number(values.mainCategoryId):''),projectItemId:values.projectItemId?Number(values.projectItemId):'',colorId:values.colorId?Number(values.colorId):'',materialBatchId:values.materialBatchId?Number(values.materialBatchId):'',page:requestedPage,pageSize:requestedPageSize});
   const search = async (values: Record<string, string | number | boolean> = filters, requestedPage = page, requestedPageSize = pageSize, selectedScope = scope, preserveRows = false) => {
     appliedQuery.current = {values, page:requestedPage, pageSize:requestedPageSize, scope:selectedScope};
     const request = ++listRequest.current;exhausted.current=false;setLoadMoreError('');
@@ -497,7 +507,11 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
     }}>
       <button ref={columnSettingsButton} className="text-button" type="button" aria-expanded={columnSettingsOpen} aria-controls="drawing-column-settings" onClick={() => setColumnSettingsOpen(open => !open)}><Settings size={16} aria-hidden="true" />列设置</button>
       {columnSettingsOpen && <div id="drawing-column-settings" className="drawing-column-settings-panel">
-        <label><input type="checkbox" checked={showOrigin} onChange={event => changeSourceVisibility(event.target.checked)} />显示来源列</label>
+        {availableColumns.map(([key, label]) => <label key={key}><input type="checkbox" checked={!hiddenColumns.includes(key)}
+          onChange={event => {
+            const visible = event.target.checked;
+            setHiddenColumns(current => visible ? current.filter(column => column !== key) : [...current, key]);
+          }} />显示{label}列</label>)}
         <button className="text-button" type="button" onClick={resetLayout}>恢复默认表格布局</button>
       </div>}
     </div>
@@ -543,7 +557,8 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
         : recycledOnly ? <button type="button" className="secondary-button" onClick={() => navigateScope({kind:'recycle'})}>查看回收站</button>
         : onNavigatePlanning && <button type="button" className="primary-button" onClick={onNavigatePlanning}>前往图号规划</button>}
     </EmptyState> :
-      <DataTable showLayoutTools={false} tableId={`drawing-library${scope.productId ? ':product' : ''}${showOrigin ? ':origin' : ''}`} virtualize virtualKey={queryKey('drawing:scope',{values:queriedValues,scope})} onEndReached={()=>{if(loading)return false;void loadMore();return true;}} items={items} onRowClick={(item) => void openDetail(item)} columns={[
+      availableColumns.every(([key]) => hiddenColumns.includes(key)) ? <EmptyState title="未显示任何列" description="可在列设置中重新显示所需列。" /> :
+      <DataTable showLayoutTools={false} tableId={`drawing-library${scope.productId ? ':product' : ''}`} virtualize virtualKey={queryKey('drawing:scope',{values:queriedValues,scope})} onEndReached={()=>{if(loading)return false;void loadMore();return true;}} items={items} onRowClick={(item) => void openDetail(item)} columns={([
         { key: 'select', label: '选择',width:48,minWidth:48,locked:'start',align:'center',
           header: <input type="checkbox" aria-label="全选已加载" title="全选已加载图号" disabled={!selectableIds.length}
             ref={input => { if (input) input.indeterminate = selectedCount > 0 && selectedCount < selectableIds.length; }}
@@ -555,15 +570,15 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
           ref={(node) => { if (node) disclosureButtons.current.set(item.id, node); else disclosureButtons.current.delete(item.id); }}
           aria-expanded={selected?.id === item.id} aria-controls={`drawing-detail-${item.id}`}>{item.fullCode}</button><CopyDrawingCode code={item.fullCode} /></span> },
         { key: 'category', label: '主类别 / 项目',width:210,minWidth:140,align:'center', render: (item) => <><span className="drawing-category-project" title={`${item.mainCategoryName} / ${item.projectItemName}`}><span className="drawing-category-badge" style={drawingCategoryStyle(item)}>{item.mainCategoryName}</span><span className="drawing-category-divider" aria-hidden="true">/</span><span className="drawing-project-name">{item.projectItemName}</span></span>{item.dictionaryMappingStatus === 'unmapped' && <small className="mapping-warning">字典待映射</small>}</> },
-        ...(showOrigin ? [{ key: 'origin', label: '来源',width:100,minWidth:90,align:'center', render: (item) => <span className="drawing-origin-cell">{item.origin === 'planned' ? '正式规划' : '历史扫描'}</span> }] satisfies TableColumn<DrawingView>[] : []),
+        { key: 'origin', label: '来源',width:100,minWidth:90,align:'center', render: (item) => <span className="drawing-origin-cell">{item.origin === 'planned' ? '正式规划' : '历史扫描'}</span> },
         ...(scope.productId ? [] : [{key:'product',label:'关联产品',width:120,minWidth:100,align:'center',render:item=>item.productId?item.model:'待关联'}] satisfies TableColumn<DrawingView>[]),
         {key:'color',label:'颜色',width:100,minWidth:85,align:'center',render:item=>item.colorName?.trim()||'未识别'},
         { key: 'status', label: '业务状态',width:130,minWidth:100,align:'center', render: (item) => <DrawingStatusBadge drawing={item} /> },
         { key:'versionStatus', insertAfter:'status', label:'版本状态', width:120,minWidth:100,align:'center', render:item=><DrawingVersionBadge state={item.versionStatus}/> },
-        { key:'judgmentStatus', insertAfter:'versionStatus', label:'判断状态', width:102,minWidth:88,align:'center', render:item=><span title={item.pendingReason}>{judgmentLabels[item.judgmentStatus ?? 'undetermined']}</span> },
+        { key:'judgmentStatus', insertAfter:'versionStatus', label:'判断状态', width:102,minWidth:88,align:'center', render:item=><span className="drawing-judgment-badge" data-state={item.judgmentStatus ?? 'undetermined'} title={item.pendingReason}>{judgmentLabels[item.judgmentStatus ?? 'undetermined']}</span> },
         {key:'actions',label:'操作',width:125,minWidth:110,align:'center',locked:'end',render:item => <button className="text-button" type="button" onClick={event => {event.stopPropagation(); void openDetail(item);}}>查看 / 管理</button>},
 
-      ]} />}
+      ] satisfies TableColumn<DrawingView>[]).map(column => ({ ...column, hidden: hiddenColumns.includes(column.key as DrawingColumnKey) }))} />}
     {loadMoreError&&<p role="alert">{loadMoreError}<button type="button" className="text-button" onClick={()=>void loadMore()}>重试加载更多</button></p>}
     </ModuleWorkspace>
   </section>;
@@ -618,29 +633,28 @@ function DrawingLifecycleTimeline({ drawing, onOpen, onReplacement, previewOnly 
         const replacement = event?.replacementId && event.replacementOrigin
           ? event.replacementId * (event.replacementOrigin === 'historical' ? -1 : 1) : null;
         const files = node.fact?.files ?? [];
-        return <li key={node.fact ? `fact:${node.fact.id}` : `event:${node.id}`} data-tone={current ? 'current' : event?.kind==='replaced' ? 'replaced' : 'history'}>
-          <div className="drawing-timeline-batch">
-            {node.businessDate && <time dateTime={node.businessDate}>{node.businessDate}</time>}
-            <strong>{node.name}</strong>
-          </div>
+        const uncertain = Boolean(node.fact?.productConflict || node.fact?.orderUncertain || event?.kind === 'pending');
+        return <li key={node.fact ? `fact:${node.fact.id}` : `event:${node.id}`} data-tone={uncertain ? 'uncertain' : current ? 'current' : event?.kind==='replaced' ? 'replaced' : 'history'}>
+          {node.businessDate && <time className="drawing-timeline-date" dateTime={node.businessDate}>{node.businessDate}</time>}
+          <strong className="drawing-timeline-batch">{node.name}</strong>
           <div className="drawing-timeline-message">
             <strong>{event && event.kind !== 'pending' ? lifecycleLabels[event.kind] : '已识别定稿'}{current && '（当前批次）'}</strong>
             {event && event.kind !== 'pending' && <p className="muted-text">{eventDescriptions[event.kind]}</p>}
             {node.fact?.productConflict && <p>批次与图号的产品归属不一致</p>}
             {node.fact?.orderUncertain && <p>批次业务顺序待核对</p>}
-            {event?.kind==='replaced' && replacement && replacement !== drawing.id && event.replacementCode &&
-              <button type="button" className="text-button drawing-replacement-link" onClick={()=>onReplacement(replacement)}>查看 {event.replacementCode}</button>}
           </div>
+          {event?.kind==='replaced' && replacement && replacement !== drawing.id && event.replacementCode &&
+            <button type="button" className={`text-button drawing-replacement-link${files.length ? '' : ' drawing-timeline-action'}`} onClick={()=>onReplacement(replacement)}>查看 {event.replacementCode}</button>}
           {files.length > 0 && <details className="drawing-timeline-files">
             <summary>查看定稿 PDF（{files.length}）</summary>
-            <ul>{files.map(file=><li key={file.pdfIndexId}><span title={file.relativePath}>{file.fileName}</span>
+            <ul>{files.map(file=><li key={file.pdfIndexId}><span title={file.relativePath}>{displayFileName(file.fileName)}</span>
               <button type="button" className="text-button" disabled={previewOnly} onClick={()=>void onOpen(file.pdfIndexId)}>打开位置</button></li>)}</ul>
           </details>}
         </li>;
       })}
       {manualEvents.slice().reverse().map(event => <li key={`manual:${event.id}`} data-tone="history">
-        <div className="drawing-timeline-batch"><DrawingLifecycleTime value={event.recordedAt}/></div>
-        <div><strong>人工业务状态变更</strong><p>{drawingStatusPresentation({status:event.newStatus as DrawingView['status'],deletedAt:null,deletionMode:null}).label}</p></div>
+        <div className="drawing-timeline-date"><DrawingLifecycleTime value={event.recordedAt}/></div>
+        <div className="drawing-timeline-message"><strong>人工业务状态变更</strong><p>{drawingStatusPresentation({status:event.newStatus as DrawingView['status'],deletedAt:null,deletionMode:null}).label}</p></div>
       </li>)}
     </ol> : <p className="drawing-empty-detail muted-text">暂无可展示的 03 定稿索引</p>}
   </section>;
@@ -719,10 +733,10 @@ function DrawingDetailPanel({associationEditor, onNavigateBom, onReplacement, se
       <div className="pdf-search"><input aria-label="搜索现有 PDF" value={pdfKeyword} onChange={(event) => setPdfKeyword(event.target.value)} placeholder="文件名或相对路径" />
         <button className="secondary-button" onClick={() => void onSearchPdf(pdfKeyword).catch((reason) => onError(reason instanceof Error ? reason.message : 'PDF 搜索失败'))} type="button">搜索 PDF</button></div>
       <label><span>现有 PDF 索引</span><select aria-label="现有 PDF 索引" value={selectedPdfId} onChange={(event) => setSelectedPdfId(event.target.value)}><option value="">请选择当前存在的 PDF</option>
-        {pdfCandidates.map((file) => <option key={file.id} value={file.id}>{file.fileName} · {file.relativePath}</option>)}</select></label>
+        {pdfCandidates.map((file) => <option key={file.id} value={file.id}>{displayFileName(file.fileName)} · {file.relativePath}</option>)}</select></label>
       <div className="drawing-actions"><button className="secondary-button" disabled={!selectedPdfId || maintaining} onClick={() => void onAssociate('source')} type="button">关联为源文件</button>
         <button className="secondary-button" disabled={!selectedPdfId || maintaining} onClick={() => void onAssociate('outlined')} type="button">关联为转曲后文件</button></div>
-      {staged.length > 0 && <ul aria-label="待保存 PDF 关联">{staged.map(item => <li key={`${item.pdfId}-${item.type}`}>{pdfCandidates.find(file => file.id === item.pdfId)?.fileName ?? `PDF #${item.pdfId}`} · {item.type === 'source' ? '源文件' : '转曲后文件'} · 待保存</li>)}</ul>}
+      {staged.length > 0 && <ul aria-label="待保存 PDF 关联">{staged.map(item => <li key={`${item.pdfId}-${item.type}`}>{displayFileName(pdfCandidates.find(file => file.id === item.pdfId)?.fileName ?? `PDF #${item.pdfId}`)} · {item.type === 'source' ? '源文件' : '转曲后文件'} · 待保存</li>)}</ul>}
 </section>}</section>
     <DrawingLifecycleTimeline drawing={selected} onOpen={onOpen} onReplacement={onReplacement} previewOnly={previewOnly}/>
     <section className="drawing-detail-group"><h3>04 BOM关联</h3><dl className="drawing-business-summary">
@@ -787,7 +801,7 @@ function FileSection({title,selection,selected,onOpen,previewOnly=false}:{title:
       const label=entry.usageState==='current'?'当前批次':entry.usageState==='historical'?'历史批次':'待核实';
       return <li key={entry.key} className={`drawing-file-row drawing-batch-file-row ${entry.state}`} data-usage-state={entry.usageState}>
         <span className="drawing-file-identity"><span className="drawing-file-batch">{materialBatchLabel(entry.batchName)}{entry.batchId!==null||title==='转曲后文件'?<small className={`drawing-batch-usage ${entry.usageState}`}>{label}</small>:null}</span>
-          {entry.state==='present'?<><strong className="drawing-file-name" title={file?.fileName}>{file?.fileName}</strong>{file&&!file.indexed&&<small className="drawing-index-note">存在，未建索引</small>}{entry.files.length>1&&<small>共 {entry.files.length} 份相同内容</small>}</>:<span className="drawing-file-conflict">{entry.message??'文件无法核验'}</span>}
+          {entry.state==='present'?<><strong className="drawing-file-name" title={file?.fileName}>{file ? displayFileName(file.fileName) : null}</strong>{file&&!file.indexed&&<small className="drawing-index-note">存在，未建索引</small>}{entry.files.length>1&&<small>共 {entry.files.length} 份相同内容</small>}</>:<span className="drawing-file-conflict">{entry.message??'文件无法核验'}</span>}
         </span>
         {canOpen&&<button className="text-button" type="button" disabled={previewOnly} title={previewOnly?'Mock 不支持磁盘操作':undefined} aria-label={`打开${title} ${file.fileName} 的位置`} onClick={()=>void onOpen(file.pdfIndexId??{kind:'drawing-file',origin:selected.origin,recordId:Math.abs(selected.id),relativePath:file.relativePath})}>打开位置</button>}
       </li>;

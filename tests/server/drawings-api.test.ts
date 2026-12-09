@@ -48,6 +48,34 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('drawing library API', () => {
+  it('groups the entire filtered result by project volume and sorts codes descending across pages', async () => {
+    const {fullCode} = seedPlannedDrawing(db);
+    seedHistoricalDrawing(db);
+    const insert = db.prepare(`insert into historical_drawing_numbers
+      (full_code, brand_code, product_size_code, appearance_code, color_code, main_category_code,
+       project_item_code, sequence, first_seen_at, last_seen_at)
+      values (?, '02', '0209', '01', '0', '04', ?, ?, '2026-08-31', '2026-08-31')`);
+    insert.run('02.0209.010.0401003', '01', 3);
+    insert.run('02.0209.010.0402009', '02', 9);
+    insert.run('02.0209.010.0402006', '02', 6);
+    insert.run('02.0209.010.0403008', '03', 8);
+    insert.run('02.0209.010.0403005', '03', 5);
+    const app = Fastify();
+    registerDrawingRoutes(app, new DrawingQueryService(db));
+    try {
+      const read = async (page: number) => {
+        const response = await app.inject(`/api/drawings?sort=project-volume&page=${page}&pageSize=2`);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().total).toBe(7);
+        return response.json().items.map((item: {fullCode: string}) => item.fullCode);
+      };
+      expect((await Promise.all([1, 2, 3, 4].map(read))).flat()).toEqual([
+        '02.0209.010.0401007', '02.0209.010.0401003', fullCode,
+        '02.0209.010.0402009', '02.0209.010.0402006', '02.0209.010.0403008', '02.0209.010.0403005',
+      ]);
+      expect(await read(2)).toEqual([fullCode, '02.0209.010.0402009']);
+    } finally { await app.close(); }
+  });
   it('requires batch confirmation and returns per-item failures without undoing a valid deletion', async () => {
     const planned = seedPlannedDrawing(db); const historical = seedHistoricalDrawing(db);
     const app = Fastify(); registerDrawingRoutes(app, new DrawingQueryService(db));

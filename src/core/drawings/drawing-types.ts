@@ -124,6 +124,7 @@ export interface DrawingDetailRecord extends DrawingRecord {
 }
 
 export interface DrawingSearchFilters {
+  sort?: 'project-volume';
   drawingNumber?: string;
   exactDrawingNumber?: boolean;
   model?: string;

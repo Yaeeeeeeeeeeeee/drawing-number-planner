@@ -1,3 +1,4 @@
+import { displayFileName } from '../../format/pdf-file-name';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CopyButton } from '../../components/CopyButton';
 import type { OutboundContactView, OutboundEmailTemplateView, OutboundMaterialTypeView, OutboundSignatureView, PlannerApi } from '../../data/client';
@@ -237,7 +238,7 @@ export function EmailComposer({ api, mailContext: incomingContext, filterRecipie
       {uncertainChanges && <p className="error-banner" role="alert">变更状态尚未确认，请返回外发清单核对并确认真实变化，再重新生成 ZIP。邮件不会自动宣称这些文件已经变更。</p>}
       {materialType === 'update' && <DraftChangeEditor key={mailContext?.packageId ?? mailContext?.packageName ?? 'none'} changes={changes} onChange={updateChanges} />}
       {manuallyEdited && changeEdited && <p className="info-banner">已保留直接编辑的正文。变更说明已修改，请点击生成邮件内容并确认替换。</p>}
-      {mailContext?.packageFiles?.length ? <p className="muted-text mail-zip-info">本次 ZIP：{mailContext.packageFiles.map(fileBaseName).join('、')}</p> : null}
+      {mailContext?.packageFiles?.length ? <p className="muted-text mail-zip-info">本次 ZIP：{mailContext.packageFiles.map(name=>displayFileName(fileBaseName(name))).join('、')}</p> : null}
       {(['to', 'cc'] as const).map(kind => {
         const label = kind === 'to' ? '收件人' : '抄送'; const selected = kind === 'to' ? to : cc; const setter = kind === 'to' ? setTo : setCc; const clear = kind === 'to' ? setToOverride : setCcOverride; const text = kind === 'to' ? toText : ccText;
         return <section className="ob-recipient-group" key={kind}><h4>{label}</h4>{filterRecipients ? <RecipientPicker label={label} contacts={recipientContacts} selected={selected} onChange={ids => { recipientSelectionEdited.current[kind] = true; setter(ids); clear(null); }} /> : <fieldset><legend>{label}</legend>{recipientContacts.map(item => <label key={item.id}><input type="checkbox" aria-label={`${label} ${item.contactName}`} checked={selected.includes(item.id)} onChange={() => toggle(kind, selected, item.id, setter, clear)} />{item.company} · {item.contactName} · {item.email}</label>)}</fieldset>}<label><span>{label}地址</span><input aria-label={`${label}文本`} value={text} onChange={event => { recipientSelectionEdited.current[kind] = true; clear(event.target.value); }} /></label>{copyButton(`${kind}Text`, `复制${label}`, text)}</section>;

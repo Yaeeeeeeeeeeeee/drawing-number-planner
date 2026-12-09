@@ -12,7 +12,7 @@ it('filters brand/category/model by real IDs and renders every file without redu
  expect(within(screen.getByLabelText('产品型号')).getAllByRole('option').map(x=>x.getAttribute('value'))).toEqual(['','11','12']);
  fireEvent.change(screen.getByLabelText('产品型号'),{target:{value:'12'}});await waitFor(()=>expect(api.listMaterialBatches).toHaveBeenCalledWith({productId:12}));
  await within(screen.getByLabelText('资料批次')).findByRole('option',{name:'20261026'});fireEvent.change(screen.getByLabelText('资料批次'),{target:{value:'1'}});fireEvent.click(screen.getByRole('button',{name:'预览文件'}));
- expect(await screen.findByText('file150.pdf')).toBeVisible();expect(screen.getByRole('table',{name:'外发文件预览'}).querySelectorAll('input[type=checkbox]')).toHaveLength(151);
+ expect(await screen.findByText('file150')).toBeVisible();expect(screen.getByRole('table',{name:'外发文件预览'}).querySelectorAll('input[type=checkbox]')).toHaveLength(151);
  for(const label of ['搜索外发文件','资料状态筛选','外发每页条数'])expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
  for(const name of ['添加额外资料','上一页','下一页','只选本次变更'])expect(screen.queryByRole('button',{name})).not.toBeInTheDocument();
  expect(screen.queryByText('不应常驻')).not.toBeInTheDocument();expect(api.listOutboundPackages).not.toHaveBeenCalled();
@@ -40,6 +40,6 @@ it('lists all independent files without creating a ZIP or mail package',async()=
  await within(screen.getByLabelText('品牌')).findByRole('option',{name:'品牌甲'});
  fireEvent.change(screen.getByLabelText('产品类别'),{target:{value:'类别甲'}});fireEvent.change(screen.getByLabelText('产品型号'),{target:{value:'11'}});
  await within(screen.getByLabelText('资料批次')).findByRole('option',{name:'批次'});fireEvent.change(screen.getByLabelText('资料批次'),{target:{value:'1'}});fireEvent.click(screen.getByRole('button',{name:'预览文件'}));
- await screen.findByText('large1.pdf');fireEvent.click(screen.getByRole('button',{name:'生成压缩包'}));fireEvent.click(await screen.findByRole('button',{name:'确认生成'}));
- const result=screen.getByLabelText('独立传输结果');expect(result).toHaveTextContent('没有生成 ZIP');expect(result).toHaveTextContent('large1.pdf');expect(result).toHaveTextContent('large2.pdf');expect(result).toHaveTextContent('独立传输');expect(api.createOutboundPackage).not.toHaveBeenCalled();expect(onPackage).not.toHaveBeenCalled();
+ await screen.findByText('large1');fireEvent.click(screen.getByRole('button',{name:'生成压缩包'}));fireEvent.click(await screen.findByRole('button',{name:'确认生成'}));
+ const result=screen.getByLabelText('独立传输结果');expect(result).toHaveTextContent('没有生成 ZIP');expect(result).toHaveTextContent('large1');expect(result).toHaveTextContent('large2');expect(result).toHaveTextContent('独立传输');expect(api.createOutboundPackage).not.toHaveBeenCalled();expect(onPackage).not.toHaveBeenCalled();
 });

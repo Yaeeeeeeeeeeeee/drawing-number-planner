@@ -69,18 +69,18 @@ const instructions=`图号规划器 Windows x64
 
 安装版为中文向导，允许自定义安装目录。每次安装或升级后首次启动时：
 1. 升级用户先关闭旧版程序，选择旧数据目录中的 planner.db（可在旧版AppData数据目录找到）。
-2. 程序保留原 settings.json 与磁盘PDF路径，升级前在原数据目录 backups 中建立迁移备份。失败会回滚事务，不会清空数据库。
+2. 程序保留原 settings.json 与磁盘PDF路径，升级前请手动备份数据库。升级失败会回滚事务。
 3. 选择创建新数据库会自动建立独立空库，不要求选择文件；原库和资料保留。本包不含示例业务数据。
 4. 每次成功安装后询问一次使用旧库或新库；普通重启使用上次选择。稳定配置保留在 AppData\\DrawingNumberPlanner\\profile.json，不按软件SHA创建空库。
 5. 本版允许重复SKU/型号，以内部产品ID区分。产品默认外观仅用于新规划，不改旧图号。启动不归并产品；PDF可多选人工归纳并预览冲突，重扫保留确认。
-6. 不删除原始PDF。普通删除保留原占号保护；独立强制释放需先查看影响并明确确认，历史身份及快照保留。请核对历史BOM、二维码、外发快照，必要时关闭程序，用backups中的迁移前planner.db备份替换原库；旧程序不应打开已升级的新库。
+6. 不删除原始PDF。普通删除保留原占号保护；独立强制释放需先查看影响并明确确认，历史身份及快照保留。请核对历史BOM、二维码、外发快照，必要时关闭程序，使用升级前手动备份的 planner.db 来恢复旧版所用的数据；旧程序不应打开已升级的新库。
 7. 安装目录仅存程序。卸载不会删除业务数据。
 
 免安装版：完整解压到新目录，双击图号规划器.exe，不能只移动EXE。
 `;
 fs.writeFileSync(path.join(output,'先看这里-验收说明.txt'),instructions);
 fs.writeFileSync(path.join(output,'验收说明.txt'),instructions);
-fs.writeFileSync(path.join(output,'upgrade-profile-verification.json'),JSON.stringify({revision,baseRevision,sourceRun:40527223187,sourceRelease:'v1.2.0',sourceAsset:'DrawingNumberPlanner-1.2.0-Windows-x64-Setup.exe',baseInstallerSha256,runtimeVerification,stableProfile:true,schemaVersion,bundledSample:false,originalRuntimeUnchanged:JSON.stringify(beforeBase)===JSON.stringify(files(base)),note:'Verified runtime reused. Source includes approved migrations. Selected existing database is backed up and upgraded; never reset.'},null,2));
+fs.writeFileSync(path.join(output,'upgrade-profile-verification.json'),JSON.stringify({revision,baseRevision,sourceRun:40527223187,sourceRelease:'v1.2.0',sourceAsset:'DrawingNumberPlanner-1.2.0-Windows-x64-Setup.exe',baseInstallerSha256,runtimeVerification,stableProfile:true,schemaVersion,bundledSample:false,originalRuntimeUnchanged:JSON.stringify(beforeBase)===JSON.stringify(files(base)),note:'Verified runtime reused. Source includes approved migrations. Database backups are user-initiated. Existing databases are upgraded without resetting.'},null,2));
 fs.writeFileSync(path.join(output,'delivery-manifest.json'),JSON.stringify({revision,platform:'win32-x64',baseRevision,files:files(output)},null,2));
 verifyManifest(output,JSON.parse(fs.readFileSync(path.join(output,'delivery-manifest.json'),'utf8')));
 console.log(JSON.stringify({revision,output,executable:path.join(output,'图号规划器.exe'),stableProfile:true,schemaVersion,bundledSample:false}));

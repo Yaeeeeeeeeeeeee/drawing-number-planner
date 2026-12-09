@@ -21,7 +21,7 @@ export function DataTable<T extends { id: number | string }>({ columns, items, o
       const expanded = renderExpandedRow?.(item);
       return <Fragment key={item.id}><tr onClick={(event) => {if (!onRowDoubleClick || !(event.target as HTMLElement).closest('button,input,a,select')) onRowClick?.(item);}} onDoubleClick={(event) => {if (!(event.target as HTMLElement).closest('button,input,a,select')) onRowDoubleClick?.(item);}} aria-selected={selectedRowId === undefined ? undefined : selectedRowId === item.id} className={onRowClick ? 'clickable-row' : undefined}>
         {displayColumns.map((column) => <td key={column.key} data-column-key={column.key} style={{textAlign:column.align}}>{column.render(item)}</td>)}</tr>
-        {expanded != null && <tr className="expanded-table-row"><td colSpan={columns.length}>{expanded}</td></tr>}
+        {expanded != null && <tr className="expanded-table-row"><td colSpan={displayColumns.length}>{expanded}</td></tr>}
       </Fragment>;
     })}</tbody>}</>;}}</LayoutTable></div>;
 }
