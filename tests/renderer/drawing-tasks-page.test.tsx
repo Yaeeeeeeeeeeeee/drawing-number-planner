@@ -231,7 +231,7 @@ it('retains list filters and an unsaved source draft after returning to history'
   const row=await screen.findByRole('region',{name:`${item.fullCode} 铭牌`});
   fireEvent.change(within(row).getByRole('spinbutton',{name:'宽度 (mm)'}),{target:{value:'99'}});
   fireEvent.click(within(row).getByRole('button',{name:'人工制作'}));
-  expect(within(row).getByText('铭牌')).toBeVisible();
+  expect(within(row).getByTitle('铭牌.pdf')).toHaveTextContent(/^铭牌$/);
   fireEvent.click(within(row).getByRole('button',{name:'使用现成文件'}));
   expect(within(row).getByRole('button',{name:'查找现成文件'})).toBeDisabled();
   fireEvent.click(screen.getByRole('button',{name:'返回制图任务'}));
