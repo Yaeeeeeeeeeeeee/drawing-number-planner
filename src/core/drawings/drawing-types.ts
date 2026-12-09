@@ -11,6 +11,8 @@ export type DrawingLifecycleView = ReturnType<import("./drawing-lifecycle-store.
 
 export interface DrawingRecord {
   versionStatus?: DrawingLifecycleView["state"];
+  judgmentStatus?: DrawingLifecycleView["judgmentStatus"];
+  pendingReason?: string;
   id: number;
   origin: DrawingOrigin;
   sku: string | null;
@@ -105,6 +107,8 @@ export interface DrawingNavigationBatch extends MaterialBatchView {
 
 export interface DrawingDetailRecord extends DrawingRecord {
   lifecycle?: DrawingLifecycleView;
+  v3Evidence?: ReturnType<typeof import('./drawing-lifecycle-v3-evidence.js').readV3DrawingEvidence>;
+  batchFacts?: ReturnType<import("../files/material-batch-service.js").MaterialBatchService["getDrawingBatchFacts"]>;
   firstOccurrenceBatch?: {id:number;name:string}|null;
   firstBatchAmbiguous?: boolean;
   firstBom?: {id:number;productId:number;versionNumber:number;businessDate:string|null;model:string}|null;
@@ -120,6 +124,7 @@ export interface DrawingDetailRecord extends DrawingRecord {
 }
 
 export interface DrawingSearchFilters {
+  sort?: 'project-volume';
   drawingNumber?: string;
   exactDrawingNumber?: boolean;
   model?: string;

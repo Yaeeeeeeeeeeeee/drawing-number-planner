@@ -18,7 +18,7 @@ import { startServer } from '../../src/server/start-server';
 
 const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
-test('shows the real watcher owner while rejecting concurrent scans without changing Schema28 or protected data', async ({ page }) => {
+test('shows the real watcher owner while rejecting concurrent scans without changing Schema30 or protected data', async ({ page }) => {
   test.setTimeout(60_000);
   const dataDir = mkdtempSync(join(tmpdir(), 'planner-p0-1-'));
   const root = join(dataDir, 'materials');
@@ -77,7 +77,7 @@ test('shows the real watcher owner while rejecting concurrent scans without chan
       pdfHashes: [first, second].map(path => digest(readFileSync(path))),
     });
     const before = snapshot();
-    expect(before.schemaVersion).toBe(28);
+    expect(before.schemaVersion).toBe(30);
     expect(before.files).toHaveLength(1);
     expect(before.protected.drawing_appearance_bindings).toMatchObject([{ appearance_version_id: versionId }]);
     expect(before.protected.product_appearance_versions).toHaveLength(1);

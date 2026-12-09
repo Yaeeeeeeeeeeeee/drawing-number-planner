@@ -1,3 +1,4 @@
+import { displayFileName } from '../../format/pdf-file-name';
 import { useEffect, useState } from 'react';
 import type { AppearanceResources } from '../../../core/products/appearance-types';
 import type { AppearanceApi, AppearanceVersion } from '../../data/appearance-client';
@@ -36,7 +37,7 @@ export function ProductVersionResources({api,version,onOpenVersion,onClose}:{api
       {unbound>0&&<p className="muted-text">另有 {unbound} 条未明确归属外观的记录，未列为本版本资料。</p>}
       {tab==='bom'&&(boms===null?<p>{api.listAppearanceBoms?'正在读取版本 BOM…':'当前服务未提供版本 BOM 列表。'}</p>:boms.length?<ul>{boms.map(b=><li key={b.id}><button type="button" className="text-button" disabled={!onOpenVersion} onClick={()=>onOpenVersion?.({productId:version.productId,appearanceVersionId:version.id,section:'bom',bomVersionId:b.id})}>BOM #{b.id} · {b.businessChangeDateLabel||b.businessChangeDate||'未记录日期'}</button></li>)}</ul>:<p>此外观暂无 BOM。</p>)}
       {tab==='drawings'&&(resources.drawings.length?<ul>{resources.drawings.map(d=><li key={`${d.origin}:${d.id}`}><strong>{d.fullCode}</strong> <span>#{d.id} · {d.origin==='historical'?'历史图号':'正式图号'} · {sourceLabels[d.source]??'已确认版本关联'}</span></li>)}</ul>:<p>此外观暂无已确认图号。</p>)}
-      {tab==='pdf'&&<><p className="muted-text">以下文件根据已确认的图号关联列出；此来源不代表已进入 BOM。</p>{resources.pdfs.length?<ul>{resources.pdfs.map(p=><li key={p.id}><strong>{p.fileName}</strong><small>图号关联 · {p.relativePath}</small></li>)}</ul>:<p>此外观暂无已确认 PDF 关联。</p>}</>}
+      {tab==='pdf'&&<><p className="muted-text">以下文件根据已确认的图号关联列出；此来源不代表已进入 BOM。</p>{resources.pdfs.length?<ul>{resources.pdfs.map(p=><li key={p.id}><strong title={p.fileName}>{displayFileName(p.fileName)}</strong><small>图号关联 · {p.relativePath}</small></li>)}</ul>:<p>此外观暂无已确认 PDF 关联。</p>}</>}
       {tab==='qr'&&(resources.qrCodes.length?<ul>{resources.qrCodes.map(q=><li key={q.id}><strong>{q.name}</strong> · {q.status==='active'?'已启用':'已停用'} · {q.appearanceVersionId===null?'产品共用':'此外观独立'}{q.targetUrl&&<p>{q.targetUrl}</p>}</li>)}</ul>:<p>此外观暂无二维码配置。</p>)}
       {tab==='outbound'&&(resources.outboundPackages.length?<ul>{resources.outboundPackages.map(p=><li key={p.id}><strong>{p.packageName}</strong> · {p.createdAt} · 冻结快照</li>)}</ul>:<p>暂无明确记录此外观的历史外发包。</p>)}
       <button className="secondary-button" type="button" disabled={!onOpenVersion} onClick={()=>onOpenVersion?.({productId:version.productId,appearanceVersionId:version.id,section:tab})}>进入{tabs.find(([key])=>key===tab)?.[1]}管理</button>

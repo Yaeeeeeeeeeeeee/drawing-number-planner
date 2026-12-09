@@ -63,7 +63,7 @@ export function createBomMockApi(scenario: BomScenario): PlannerApi {
       if (!item) return [];
       const planned: BomCandidateView = { origin: 'planned', drawingId: -501 - current.items.indexOf(item), fullCode: item.fullCode, displayName: item.displayName, projectItemId: item.projectItemId, projectItemName: item.projectItemName, status: 'active' };
       // A voided original is deliberately absent from candidates, as in the real retained-reference path.
-      const available = item.status === 'voided' ? [] : [planned];
+      const available = [{...planned, ...(item.status==='voided' ? {status:'voided' as const,lifecycleWarning:'图号已停用，请核对本次引用'} : {})}];
       return clone(filters.entryMode === 'historical' ? [...available, { ...planned, origin: 'historical', historicalDrawingId: -601 - current.items.indexOf(item), status: 'inactive' }] : available);
     },
   };

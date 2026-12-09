@@ -7,6 +7,7 @@ import { DrawingAssociationError } from '../../core/drawings/drawing-association
 import { DrawingDeletionError } from '../../core/drawings/drawing-deletion-service.js';
 
 const querySchema = z.object({
+  sort: z.literal('project-volume').optional(),
   drawingNumber: z.string().optional(),
   exactDrawingNumber: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
   model: z.string().optional(),

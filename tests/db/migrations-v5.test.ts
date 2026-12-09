@@ -7,11 +7,11 @@ it('upgrades a v20 database after one backup while retaining original template c
  const db=oldDatabase();try{
   const rows=db.prepare('select * from outbound_email_templates order by id').all() as Record<string,unknown>[];
   const backup=vi.fn(()=>expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v:20}));
-  expect(migrateDatabase(db,{databaseExists:true,createBackup:backup})).toEqual({from:20,to:28});expect(backup).toHaveBeenCalledOnce();
+  expect(migrateDatabase(db,{databaseExists:true,createBackup:backup})).toEqual({from:20,to:30});expect(backup).toHaveBeenCalledOnce();
   const upgraded=db.prepare('select * from outbound_email_templates order by id').all() as Record<string,unknown>[];
   for(const [index,row] of rows.entries()){for(const key of Object.keys(row))expect(upgraded[index][key]).toEqual(row[key]);expect(upgraded[index]).toMatchObject({manufacturer:null,scenario:null});}
   expect(db.prepare("select name from sqlite_master where name='user_template_name'").get()).toBeTruthy();expect(db.pragma('foreign_key_check')).toEqual([]);
-  expect(migrateDatabase(db,{databaseExists:true,createBackup:backup})).toEqual({from:28,to:28});expect(backup).toHaveBeenCalledOnce();
+  expect(migrateDatabase(db,{databaseExists:true,createBackup:backup})).toEqual({from:30,to:30});expect(backup).toHaveBeenCalledOnce();
  }finally{db.close();}
 });
 it.each([21,22])('rolls back all V5 changes and original data if migration %s fails',version=>{
@@ -27,7 +27,7 @@ it('upgrades a real v20 database on startup without an automatic backup',async()
  const root=mkdtempSync(join(tmpdir(),'planner-v20-upgrade-'));const old=oldDatabase();let server:Awaited<ReturnType<typeof startServer>>|undefined;
  try{mkdirSync(root,{recursive:true});const before=old.prepare('select * from outbound_email_templates order by id').all() as Record<string,unknown>[];await old.backup(join(root,'planner.db'));old.close();
   server=await startServer({port:0,dataDir:root});await server.close();server=undefined;
-  const db=openDatabase(join(root,'planner.db'));try{expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v:28});expect(db.pragma('foreign_key_check')).toEqual([]);const rows=db.prepare('select * from outbound_email_templates order by id').all() as Record<string,unknown>[];for(const[index,row]of before.entries())for(const key of Object.keys(row))expect(rows[index][key]).toEqual(row[key]);}finally{db.close();}
+  const db=openDatabase(join(root,'planner.db'));try{expect(db.prepare('select max(version) as v from schema_migrations').get()).toEqual({v:30});expect(db.pragma('foreign_key_check')).toEqual([]);const rows=db.prepare('select * from outbound_email_templates order by id').all() as Record<string,unknown>[];for(const[index,row]of before.entries())for(const key of Object.keys(row))expect(rows[index][key]).toEqual(row[key]);}finally{db.close();}
   expect(existsSync(join(root,'backups'))).toBe(false);
   server=await startServer({port:0,dataDir:root});await server.close();server=undefined;
   expect(existsSync(join(root,'backups'))).toBe(false);

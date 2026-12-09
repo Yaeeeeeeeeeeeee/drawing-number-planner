@@ -48,6 +48,34 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('drawing library API', () => {
+  it('groups the entire filtered result by project volume and sorts codes descending across pages', async () => {
+    const {fullCode} = seedPlannedDrawing(db);
+    seedHistoricalDrawing(db);
+    const insert = db.prepare(`insert into historical_drawing_numbers
+      (full_code, brand_code, product_size_code, appearance_code, color_code, main_category_code,
+       project_item_code, sequence, first_seen_at, last_seen_at)
+      values (?, '02', '0209', '01', '0', '04', ?, ?, '2026-08-31', '2026-08-31')`);
+    insert.run('02.0209.010.0401003', '01', 3);
+    insert.run('02.0209.010.0402009', '02', 9);
+    insert.run('02.0209.010.0402006', '02', 6);
+    insert.run('02.0209.010.0403008', '03', 8);
+    insert.run('02.0209.010.0403005', '03', 5);
+    const app = Fastify();
+    registerDrawingRoutes(app, new DrawingQueryService(db));
+    try {
+      const read = async (page: number) => {
+        const response = await app.inject(`/api/drawings?sort=project-volume&page=${page}&pageSize=2`);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().total).toBe(7);
+        return response.json().items.map((item: {fullCode: string}) => item.fullCode);
+      };
+      expect((await Promise.all([1, 2, 3, 4].map(read))).flat()).toEqual([
+        '02.0209.010.0401007', '02.0209.010.0401003', fullCode,
+        '02.0209.010.0402009', '02.0209.010.0402006', '02.0209.010.0403008', '02.0209.010.0403005',
+      ]);
+      expect(await read(2)).toEqual([fullCode, '02.0209.010.0402009']);
+    } finally { await app.close(); }
+  });
   it('requires batch confirmation and returns per-item failures without undoing a valid deletion', async () => {
     const planned = seedPlannedDrawing(db); const historical = seedHistoricalDrawing(db);
     const app = Fastify(); registerDrawingRoutes(app, new DrawingQueryService(db));
@@ -381,4 +409,101 @@ describe('V5 explicit force release API',()=>{
       expect(db.pragma('foreign_key_check')).toEqual([]);
     }finally{await app.close();}
   });
+});
+
+it('publishes V3 evidence on detail without changing version status, drawing status or associations',async()=>{
+  const planned=seedPlannedDrawing(db);
+  const historical=seedHistoricalDrawing(db);
+  db.exec("insert into dictionary_items(type,code,name,status,created_at) values ('appearance','02','2号外观','active','2026-01-01')");
+  db.exec("update products set default_appearance_id=(select id from dictionary_items where type='appearance' and code='02')");
+  const app=Fastify();
+  registerDrawingRoutes(app,new DrawingQueryService(db));
+  const before=db.serialize();
+  try {
+    const result=await app.inject({method:'GET',url:'/api/drawings/'+planned.id});
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toMatchObject({status:'reserved',versionStatus:null,judgmentStatus:'undetermined',v3Evidence:{
+      code:{appearanceCode:'01',colorCode:'0',prefix:'02.0209.010.0401'},defaultAppearance:'02',
+      judgment:'confirmation-required',issues:['default-appearance-mismatch'],observedAppearanceCodes:['01'],
+    }});
+    const unassigned=await app.inject({method:'GET',url:'/api/drawings/'+(-historical)});
+    expect(unassigned.json()).toMatchObject({v3Evidence:{productId:null,judgment:'undetermined'}});
+    expect(db.serialize()).toEqual(before);
+  } finally {await app.close();}
+});
+
+it('retains indexed 03 facts and flags a directory owner that conflicts with planning',async()=>{
+  const {id}=seedPlannedDrawing(db);
+  db.exec(`insert into products (sku,brand_id,product_size_id,default_appearance_id,model,product_category,status,created_at)
+    select 'OTHER',brand_id,product_size_id,default_appearance_id,'M','C','active',created_at from products where sku='SKU'`);
+  const batchPath='C\\OTHER-M\\03.量产后的变更文件（已量产的产品看最新日期）\\01.20260501（黑色）';
+  const batchId=db.prepare(`insert into material_batches
+    (relative_path,product_directory,product_id,name,sequence_number,business_date,recognition_status,first_seen_at,last_seen_at)
+    values(?,'C\\OTHER-M',(select id from products where sku='OTHER'),'01.20260501（黑色）',1,'2026-05-01','recognized','x','x')`)
+    .run(batchPath).lastInsertRowid;
+  const path=batchPath+'\\定稿.pdf';
+  db.prepare(`insert into pdf_files
+    (relative_path,path_key,file_name,drawing_id,material_batch_id,match_status,detected_codes_json,conversion_type,size_bytes,modified_at,scanned_at)
+    values (?,lower(?),'定稿.pdf',?,?,'matched','[]','outlined',1,'x','x')`).run(path,path,id,batchId);
+  const detail=new DrawingQueryService(db).get(id);
+  expect(detail.batchFacts).toHaveLength(1);
+  expect(detail.v3Evidence).toMatchObject({productId:null,judgment:'confirmation-required',
+    issues:expect.arrayContaining(['multiple-product-identities','directory-product-conflict']),
+  });
+});
+
+it('reads positive color-zero evidence across different versions of the same prefix',()=>{
+  const {id}=seedPlannedDrawing(db);
+  const historical=seedHistoricalDrawing(db);
+  const productId=db.prepare('select id from products').pluck().get();
+  const batch=db.prepare(`insert into material_batches
+    (relative_path,product_directory,product_id,name,sequence_number,business_date,recognition_status,first_seen_at,last_seen_at)
+    values(?,'C\\SKU-M',?,?,?,'2026-05-01','recognized','x','x')`);
+  const file=db.prepare(`insert into pdf_files
+    (relative_path,path_key,file_name,drawing_id,historical_drawing_id,material_batch_id,match_status,detected_codes_json,conversion_type,size_bytes,modified_at,scanned_at)
+    values (?,lower(?),'定稿.pdf',?,?,?,'matched','[]','outlined',1,'x','x')`);
+  for(const [sequence,name,planned,history] of [[1,'01.20260501（白色）',id,null],[2,'02.20260503（黑色）',null,historical]] as const){
+    const folder='C\\SKU-M\\03.量产后的变更文件（已量产的产品看最新日期）\\'+name;
+    const {lastInsertRowid}=batch.run(folder,productId,name,sequence);
+    file.run(folder+'\\定稿.pdf',folder+'\\定稿.pdf',planned,history,lastInsertRowid);
+  }
+  const before=db.serialize();
+  const detail=new DrawingQueryService(db).get(id);
+  expect(detail.batchFacts).toHaveLength(1);
+  expect(detail.v3Evidence?.colorZeroUsage).toMatchObject({usage:'shared',judgment:'determined'});
+  expect(db.serialize()).toEqual(before);
+});
+
+it('keeps both encoded appearances distinct and flags unknown and conflicting explicit appearance evidence', () => {
+  const {id} = seedPlannedDrawing(db);
+  const second = seedHistoricalDrawing(db);
+  const unknown = Number(db.prepare(`insert into historical_drawing_numbers
+    (full_code,brand_code,product_size_code,appearance_code,color_code,main_category_code,project_item_code,sequence,first_seen_at,last_seen_at)
+    values ('02.0209.990.0401008','02','0209','99','0','04','01',8,'x','x')`).run().lastInsertRowid);
+  db.exec(`insert into dictionary_items(type,code,name,status,created_at) values ('appearance','02','2号外观','active','x');
+    update historical_drawing_numbers set full_code='02.0209.020.0401007',appearance_code='02' where id=${second}`);
+  const version = db.prepare(`insert into product_appearance_versions
+    (product_id,version_number,appearance_id,label,status,created_at)
+    select p.id,2,a.id,'Second','current','x' from products p,dictionary_items a where a.type='appearance' and a.code='02'`)
+    .run().lastInsertRowid;
+  const bind = db.prepare(`insert into drawing_appearance_bindings
+    (origin,record_id,product_id,appearance_version_id,source,revision,updated_at)
+    values(?,?,(select id from products),?,'planning',1,'x')`);
+  bind.run('historical',second,version);
+  bind.run('historical',unknown,version);
+  bind.run('planned',id,version);
+  const before = db.serialize();
+  const service = new DrawingQueryService(db);
+  expect(service.get(id).v3Evidence).toMatchObject({code:{appearanceCode:'01'},observedAppearanceCodes:['01','02'],
+    issues:expect.arrayContaining(['confirmed-appearance-code-conflict']),judgment:'confirmation-required'});
+  expect(service.get(-second).v3Evidence).toMatchObject({code:{appearanceCode:'02'},observedAppearanceCodes:['01','02'],
+    issues:['default-appearance-mismatch'],judgment:'confirmation-required'});
+  expect(service.get(-unknown).v3Evidence).toMatchObject({code:{appearanceCode:'99'},
+    gaps:['appearance-code-unverified'],judgment:'confirmation-required'});
+  db.prepare("delete from drawing_appearance_bindings where origin='historical' and record_id=?").run(unknown);
+  const withoutUnknownBinding = db.serialize();
+  expect(service.get(-unknown).v3Evidence).toMatchObject({gaps:expect.arrayContaining(['appearance-code-unverified']),
+    judgment:'undetermined'});
+  expect(db.serialize()).toEqual(withoutUnknownBinding);
+  expect(withoutUnknownBinding).not.toEqual(before);
 });

@@ -1,3 +1,4 @@
+import { businessBatchRank } from '../../core/files/batch-business-order';
 import type {DrawingObservedFileRequest,DrawingObservedSection} from '../../core/files/drawing-file-observation';
 import {DrawingForceRelease} from './DrawingForceRelease';
 import {groupDrawingFileSections} from './drawing-file-selection';
@@ -7,7 +8,7 @@ import './v41-drawings.css';
 import {plannerQueryCache,queryKey,useSuccessfulFileScan} from '../data/query-cache';
 import type {DrawingAssociationPreviewView,DrawingAssociationResult} from '../data/drawing-appearance-client';
 import { ProductCatalogNavigation, type CatalogNavigationScope, type CatalogNavigationCounts } from '../components/ProductCatalogNavigation';
-import { Copy, Settings, X } from 'lucide-react';
+import { Copy, FileText, Layers, Settings, Trash2, X } from 'lucide-react';
 import { PageHeader } from '../components/PageHeader';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { materialBatchLabel } from '../../core/files/material-batch-label';
@@ -29,13 +30,28 @@ import {resetTableLayouts} from '../components/useTableLayout';
 import './v4-drawings.css';
 import { QueryFeedback, type QueryState } from '../components/QueryFeedback';
 import { EmptyState } from '../components/EmptyState';
+import { displayFileName } from '../format/pdf-file-name';
 import { DrawingBatchDeletion } from '../components/DrawingBatchDeletion';
 import { openIndexedPdfLocation, openDrawingFileLocation } from '../desktop-files';
 import { createDrawingLibraryMockApi, isDrawingLibraryMockEnabled } from './drawing-library-mock';
 
 const cacheApiIds = new WeakMap<object,number>();
 let nextCacheApiId=1;
-const sourceColumnPreference = 'planner:drawings:show-origin';
+const hiddenColumnsPreference = 'planner:drawings:hidden-columns';
+const drawingColumns = [
+  ['select', '选择'], ['code', '完整图号'], ['category', '主类别 / 项目'], ['origin', '来源'],
+  ['product', '关联产品'], ['color', '颜色'], ['status', '业务状态'], ['versionStatus', '版本状态'],
+  ['judgmentStatus', '判断状态'], ['actions', '操作'],
+] as const;
+type DrawingColumnKey = typeof drawingColumns[number][0];
+function readHiddenColumns(): DrawingColumnKey[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(hiddenColumnsPreference) ?? 'null');
+    return Array.isArray(saved) ? drawingColumns.map(([key]) => key).filter(key => saved.includes(key)) : [];
+  } catch {
+    return [];
+  }
+}
 const drawingLayoutIds = ['drawing-library', 'drawing-library:product', 'drawing-library:origin', 'drawing-library:product:origin'];
 const emptyFilters = { drawingNumber: '', model: '', keyword: '', sku: '', productCategory: '', sourcePresence: 'all', outlinedPresence: 'all', brandId: '', appearanceId: '', mainCategoryId: '', projectItemId: '', colorId: '', materialBatchId: '', batchStatus: '', status: '', deletionState: 'normal', exactDrawingNumber: false };
 
@@ -87,6 +103,9 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   };
   useEffect(() => () => { if (diagnosis.current) diagnosis.current.request++; }, [api]);
   const [associationProduct,setAssociationProduct]=useState('');
+  const [associationVersion,setAssociationVersion] = useState('');
+  const [associationVersions,setAssociationVersions] = useState<Array<{id:number;label:string}>>([]);
+  const [loadedAssociationProduct,setLoadedAssociationProduct] = useState('');
   const [associationReason,setAssociationReason]=useState('');
   const [products, setProducts] = useState<ProductView[]>([]);
   const [navigationBatches, setNavigationBatches] = useState<DrawingNavigationBatchView[]>([]);
@@ -100,19 +119,14 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   const [options, setOptions] = useState<Record<string, DictionaryItemView[]>>({});
   const [items, setItems] = useState<DrawingView[]>([]); const [total, setTotal] = useState(0);
   const [checkedIds, setCheckedIds] = useState<number[]>([]);
-  const [showOrigin, setShowOrigin] = useState(() => {
-    try { return localStorage.getItem(sourceColumnPreference) === 'true'; }
-    catch { return false; }
-  });
+  const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns);
+  const availableColumns = drawingColumns.filter(([key]) => key !== 'product' || !scope.productId);
   const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
   const columnSettingsButton = useRef<HTMLButtonElement>(null);
-  const changeSourceVisibility = (visible: boolean) => {
-    setShowOrigin(visible);
-    try {
-      if (visible) localStorage.setItem(sourceColumnPreference, 'true');
-      else localStorage.removeItem(sourceColumnPreference);
-    } catch { /* Storage can be unavailable. */ }
-  };
+  useEffect(() => {
+    try { localStorage.setItem(hiddenColumnsPreference, JSON.stringify(hiddenColumns)); }
+    catch { /* Storage can be unavailable. */ }
+  }, [hiddenColumns]);
   const closeColumnSettings = () => {
     setColumnSettingsOpen(false);
     columnSettingsButton.current?.focus();
@@ -120,7 +134,7 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   const resetLayout = () => {
     drawingLayoutIds.forEach(resetTableLayouts);
     window.dispatchEvent(new Event('module-workspace:reset-layout'));
-    changeSourceVisibility(false);
+    setHiddenColumns([]);
     closeColumnSettings();
   };
   const [page, setPage] = useState(1); const pageSize=50;
@@ -129,6 +143,30 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   const [materialBatchOptions, setMaterialBatchOptions] = useState<MaterialBatchView[]>([]);
   const [navigationFocus,setNavigationFocus]=useState<Array<{id:number;fullCode?:string}>>([]);
   const [selected, setSelected] = useState<DrawingDetailView | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    setAssociationVersion('');
+    setAssociationVersions([]);
+    setLoadedAssociationProduct('');
+    if (editing && associationProduct && api.listAppearanceVersions) {
+      api.listAppearanceVersions(Number(associationProduct)).then(list => {
+        if (!current) return;
+        const versions = list.items.filter(item => item.status !== 'draft');
+        setAssociationVersions(versions);
+        const savedId = selected?.appearanceVersionId;
+        if (String(selected?.productId) === associationProduct && savedId != null) {
+          if (!versions.some(version => version.id === savedId)) {
+            setError('已关联的外观版本暂不可用，请核对产品档案');
+            return;
+          }
+          setAssociationVersion(String(savedId));
+        }
+        setLoadedAssociationProduct(associationProduct);
+      }).catch(error => { if (current) setError(String(error)); });
+    }
+    return () => { current = false; };
+  }, [api, editing, associationProduct, selected?.productId, selected?.appearanceVersionId]);
+
   const [queryState, setQueryState] = useState<QueryState>('idle');
   const [queryError, setQueryError] = useState('');
   const [queriedValues, setQueriedValues] = useState<Record<string, string | number | boolean>>(emptyFilters);
@@ -148,7 +186,7 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
     ...(selectedScope.kind === 'category' ? { navigationProductCategory: selectedScope.category ?? '' } : {}),
     ...(selectedScope.kind === 'recycle' ? { deletionState: ['deleted-retained', 'deleted-released'].includes(String(values.deletionState)) ? values.deletionState : 'deleted' } : {}),
   });
-  const buildQuery=(values:Record<string,string|number|boolean>,selectedScope:CatalogNavigationScope,requestedPage:number,requestedPageSize:number)=>({...values,...scopeFilters(selectedScope,values),brandId:values.brandId?Number(values.brandId):'',appearanceId:values.appearanceId?Number(values.appearanceId):'',mainCategoryId:selectedScope.mainCategoryId??(values.mainCategoryId?Number(values.mainCategoryId):''),projectItemId:values.projectItemId?Number(values.projectItemId):'',colorId:values.colorId?Number(values.colorId):'',materialBatchId:values.materialBatchId?Number(values.materialBatchId):'',page:requestedPage,pageSize:requestedPageSize});
+  const buildQuery=(values:Record<string,string|number|boolean>,selectedScope:CatalogNavigationScope,requestedPage:number,requestedPageSize:number)=>({...values,...scopeFilters(selectedScope,values),sort:'project-volume',brandId:values.brandId?Number(values.brandId):'',appearanceId:values.appearanceId?Number(values.appearanceId):'',mainCategoryId:selectedScope.mainCategoryId??(values.mainCategoryId?Number(values.mainCategoryId):''),projectItemId:values.projectItemId?Number(values.projectItemId):'',colorId:values.colorId?Number(values.colorId):'',materialBatchId:values.materialBatchId?Number(values.materialBatchId):'',page:requestedPage,pageSize:requestedPageSize});
   const search = async (values: Record<string, string | number | boolean> = filters, requestedPage = page, requestedPageSize = pageSize, selectedScope = scope, preserveRows = false) => {
     appliedQuery.current = {values, page:requestedPage, pageSize:requestedPageSize, scope:selectedScope};
     const request = ++listRequest.current;exhausted.current=false;setLoadMoreError('');
@@ -420,10 +458,14 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
   };
   const associationEditor = !mockMode && editing && selected && api.correctDrawingAssociation && <section className="drawing-association-editor" aria-label="产品关联修正"><h3>产品关联修正</h3>
       <select aria-label="关联产品型号" value={associationProduct} onChange={event=>setAssociationProduct(event.target.value)}><option value="">请选择产品</option>{products.map(p=><option key={p.id} value={p.id}>{p.sku} · {p.model} · {p.productCategory} · ID {p.id}</option>)}</select>
+      {api.listAppearanceVersions && <label>关联外观版本<select value={associationVersion} onChange={event=>setAssociationVersion(event.target.value)}>
+        <option value="">仅确认产品归属</option>
+        {associationVersions.map(version=><option key={version.id} value={version.id}>{version.label}</option>)}
+      </select></label>}
       <input aria-label="关联修正原因" value={associationReason} onChange={event=>setAssociationReason(event.target.value)} placeholder="核对依据与修正原因" />
-      <button type="button" disabled={maintaining||!associationProduct||!associationReason.trim()} onClick={()=>{setMaintaining(true);void api.correctDrawingAssociation!({signedId:selected.id,productId:Number(associationProduct),appearanceVersionId:null,reason:associationReason,confirmed:true}).then(async(result)=>{setAssociationResult(result);await refreshDetail(selected.id);await refreshCurrentQuery();setEditing(false);}).catch(reason=>setError(reason instanceof Error?reason.message:'关联修正失败')).finally(()=>setMaintaining(false));}}>确认修正关联</button></section>;
+      <button type="button" disabled={maintaining||!associationProduct||!associationReason.trim()||Boolean(api.listAppearanceVersions && loadedAssociationProduct!==associationProduct)} onClick={()=>{setMaintaining(true);void api.correctDrawingAssociation!({signedId:selected.id,productId:Number(associationProduct),appearanceVersionId:associationVersion?Number(associationVersion):null,reason:associationReason,confirmed:true}).then(async(result)=>{setAssociationResult(result);await refreshDetail(selected.id);await refreshCurrentQuery();setEditing(false);}).catch(reason=>setError(reason instanceof Error?reason.message:'关联修正失败')).finally(()=>setMaintaining(false));}}>确认修正关联</button></section>;
   const forceReleaseAction = selected && !mockMode && (!selected.deletedAt || selected.deletionMode === 'retain_occupied') ? <DrawingForceRelease key={selected.id} api={api} signedId={selected.id} disabled={maintaining} onError={setError} onReleased={async()=>{setSelected(null);setDeletionPreview(null);await refreshCurrentQuery();}}/> : null;
-  const detailPanel = selected ? <DrawingDetailPanel forceReleaseAction={forceReleaseAction} key={`${selected.id}-${detailRequest.current}`} associationEditor={associationEditor} onNavigateBom={onNavigateBom} selected={selected} contextBatchId={scope.batchId} contextProductId={scope.productId} editing={editing} onManage={() => {setEditing(true); setError('');}} onCancelManage={() => {setEditing(false); setStaged([]); setDeletionPreview(null); setError('');}} onSave={() => void saveAssociations()} staged={staged} onNavigatePdf={onNavigatePdf ? () => onNavigatePdf({fullCode:selected.fullCode,...((scope.productId ?? selected.productId) != null ? {productId:scope.productId ?? selected.productId!} : {}),...(scope.batchId ? {materialBatchId:scope.batchId} : {})}) : undefined} errorMessage={error} previewOnly={mockMode} maintaining={maintaining || mockMode}
+  const detailPanel = selected ? <DrawingDetailPanel forceReleaseAction={forceReleaseAction} key={`${selected.id}-${detailRequest.current}`} associationEditor={associationEditor} onNavigateBom={onNavigateBom} onReplacement={id => {if (!staged.length || window.confirm("有未保存的图号文件关联，确认放弃？")) void openDetail({id});}} selected={selected} contextBatchId={scope.batchId} contextProductId={scope.productId} editing={editing} onManage={() => {setEditing(true); setError('');}} onCancelManage={() => {setEditing(false); setStaged([]); setDeletionPreview(null); setError('');}} onSave={() => void saveAssociations()} staged={staged} onNavigatePdf={onNavigatePdf ? () => onNavigatePdf({fullCode:selected.fullCode,...((scope.productId ?? selected.productId) != null ? {productId:scope.productId ?? selected.productId!} : {}),...(scope.batchId ? {materialBatchId:scope.batchId} : {})}) : undefined} errorMessage={error} previewOnly={mockMode} maintaining={maintaining || mockMode}
         pdfKeyword={pdfKeyword} setPdfKeyword={setPdfKeyword} pdfCandidates={pdfCandidates} selectedPdfId={selectedPdfId}
         setSelectedPdfId={setSelectedPdfId} onClose={() => { if (maintainingRef.current) return; detailRequest.current++; setSelected(null); disclosureButtons.current.get(selected.id)?.focus(); }} onStatus={changeStatus} onOpen={openLocation}
         onSearchPdf={(keyword) => loadPdfCandidates(keyword)} onAssociate={associatePdf} onHistoricalStatus={changeHistoricalStatus}
@@ -465,7 +507,11 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
     }}>
       <button ref={columnSettingsButton} className="text-button" type="button" aria-expanded={columnSettingsOpen} aria-controls="drawing-column-settings" onClick={() => setColumnSettingsOpen(open => !open)}><Settings size={16} aria-hidden="true" />列设置</button>
       {columnSettingsOpen && <div id="drawing-column-settings" className="drawing-column-settings-panel">
-        <label><input type="checkbox" checked={showOrigin} onChange={event => changeSourceVisibility(event.target.checked)} />显示来源列</label>
+        {availableColumns.map(([key, label]) => <label key={key}><input type="checkbox" checked={!hiddenColumns.includes(key)}
+          onChange={event => {
+            const visible = event.target.checked;
+            setHiddenColumns(current => visible ? current.filter(column => column !== key) : [...current, key]);
+          }} />显示{label}列</label>)}
         <button className="text-button" type="button" onClick={resetLayout}>恢复默认表格布局</button>
       </div>}
     </div>
@@ -511,7 +557,8 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
         : recycledOnly ? <button type="button" className="secondary-button" onClick={() => navigateScope({kind:'recycle'})}>查看回收站</button>
         : onNavigatePlanning && <button type="button" className="primary-button" onClick={onNavigatePlanning}>前往图号规划</button>}
     </EmptyState> :
-      <DataTable showLayoutTools={false} tableId={`drawing-library${scope.productId ? ':product' : ''}${showOrigin ? ':origin' : ''}`} virtualize virtualKey={queryKey('drawing:scope',{values:queriedValues,scope})} onEndReached={()=>{if(loading)return false;void loadMore();return true;}} items={items} onRowClick={(item) => void openDetail(item)} columns={[
+      availableColumns.every(([key]) => hiddenColumns.includes(key)) ? <EmptyState title="未显示任何列" description="可在列设置中重新显示所需列。" /> :
+      <DataTable showLayoutTools={false} tableId={`drawing-library${scope.productId ? ':product' : ''}`} virtualize virtualKey={queryKey('drawing:scope',{values:queriedValues,scope})} onEndReached={()=>{if(loading)return false;void loadMore();return true;}} items={items} onRowClick={(item) => void openDetail(item)} columns={([
         { key: 'select', label: '选择',width:48,minWidth:48,locked:'start',align:'center',
           header: <input type="checkbox" aria-label="全选已加载" title="全选已加载图号" disabled={!selectableIds.length}
             ref={input => { if (input) input.indeterminate = selectedCount > 0 && selectedCount < selectableIds.length; }}
@@ -523,51 +570,98 @@ export function DrawingLibraryPage({ api: realApi, active = true, onNavigatePdf,
           ref={(node) => { if (node) disclosureButtons.current.set(item.id, node); else disclosureButtons.current.delete(item.id); }}
           aria-expanded={selected?.id === item.id} aria-controls={`drawing-detail-${item.id}`}>{item.fullCode}</button><CopyDrawingCode code={item.fullCode} /></span> },
         { key: 'category', label: '主类别 / 项目',width:210,minWidth:140,align:'center', render: (item) => <><span className="drawing-category-project" title={`${item.mainCategoryName} / ${item.projectItemName}`}><span className="drawing-category-badge" style={drawingCategoryStyle(item)}>{item.mainCategoryName}</span><span className="drawing-category-divider" aria-hidden="true">/</span><span className="drawing-project-name">{item.projectItemName}</span></span>{item.dictionaryMappingStatus === 'unmapped' && <small className="mapping-warning">字典待映射</small>}</> },
-        ...(showOrigin ? [{ key: 'origin', label: '来源',width:100,minWidth:90,align:'center', render: (item) => <span className="drawing-origin-cell">{item.origin === 'planned' ? '正式规划' : '历史扫描'}</span> }] satisfies TableColumn<DrawingView>[] : []),
+        { key: 'origin', label: '来源',width:100,minWidth:90,align:'center', render: (item) => <span className="drawing-origin-cell">{item.origin === 'planned' ? '正式规划' : '历史扫描'}</span> },
         ...(scope.productId ? [] : [{key:'product',label:'关联产品',width:120,minWidth:100,align:'center',render:item=>item.productId?item.model:'待关联'}] satisfies TableColumn<DrawingView>[]),
         {key:'color',label:'颜色',width:100,minWidth:85,align:'center',render:item=>item.colorName?.trim()||'未识别'},
         { key: 'status', label: '业务状态',width:130,minWidth:100,align:'center', render: (item) => <DrawingStatusBadge drawing={item} /> },
         { key:'versionStatus', insertAfter:'status', label:'版本状态', width:120,minWidth:100,align:'center', render:item=><DrawingVersionBadge state={item.versionStatus}/> },
+        { key:'judgmentStatus', insertAfter:'versionStatus', label:'判断状态', width:102,minWidth:88,align:'center', render:item=><span className="drawing-judgment-badge" data-state={item.judgmentStatus ?? 'undetermined'} title={item.pendingReason}>{judgmentLabels[item.judgmentStatus ?? 'undetermined']}</span> },
         {key:'actions',label:'操作',width:125,minWidth:110,align:'center',locked:'end',render:item => <button className="text-button" type="button" onClick={event => {event.stopPropagation(); void openDetail(item);}}>查看 / 管理</button>},
 
-      ]} />}
+      ] satisfies TableColumn<DrawingView>[]).map(column => ({ ...column, hidden: hiddenColumns.includes(column.key as DrawingColumnKey) }))} />}
     {loadMoreError&&<p role="alert">{loadMoreError}<button type="button" className="text-button" onClick={()=>void loadMore()}>重试加载更多</button></p>}
     </ModuleWorkspace>
   </section>;
 }
 
 
-const versionLabels = {current:'当前使用',replaced:'已被替代',cancelled:'已取消使用',pending:'待确认'} as const;
-const lifecycleLabels = {baseline:'建立基线',continued:'继续使用',appeared:'首次投入使用',cancelled:'取消使用',restored:'重新投入使用',replaced:'被替代',pending:'待确认',historical:'历史批次补录'} as const;
+const versionLabels = {current:'当前使用',replaced:'已被替代',cancelled:'已取消使用'} as const;
+const judgmentLabels = {normal:'正常',undetermined:'待判定','confirmation-required':'待确认'} as const;
+const eventDescriptions = {
+  baseline:'该批次首次确认使用本图号。',appeared:'该批次首次确认使用本图号。',continued:'该批次继续使用本图号。',
+  restored:'该批次重新使用本图号。',replaced:'该批次改用另一图号。',cancelled:'该批次确认不再使用本图号。',
+  historical:'该批次的资料已补录。',
+} as const;
+const lifecycleLabels = {baseline:'首次投入使用',continued:'继续沿用',appeared:'首次投入使用',cancelled:'已取消使用',restored:'重新投入使用',replaced:'被替代',historical:'历史批次补录'} as const;
 
-function DrawingVersionBadge({ state = 'pending' }: { state?: DrawingView['versionStatus'] }) {
-  return <span className="status-text drawing-version-badge" data-state={state}>{versionLabels[state]}</span>;
+function DrawingVersionBadge({ state }: { state?: DrawingView['versionStatus'] }) {
+  return <span className="drawing-version-badge" data-state={state ?? undefined}>{state ? versionLabels[state] : '—'}</span>;
 }
 
-function DrawingLifecycleTimeline({ drawing }: { drawing: DrawingDetailView }) {
+function drawingTimeline(drawing: DrawingDetailView) {
+  type Event = NonNullable<DrawingDetailView['lifecycle']>['events'][number];
+  type Fact = NonNullable<DrawingDetailView['batchFacts']>[number];
+  const nodes = new Map<string,{id:number; name:string; businessDate:string|null; sequenceNumber:number|null; fact?:Fact; event?:Event}>();
+  const key = (id:number) => `fact:${id}`;
+  for (const fact of drawing.batchFacts ?? []) nodes.set(key(fact.id),{...fact,fact});
+  for (const event of drawing.lifecycle?.events ?? []) {
+    if (event.kind === 'pending' || event.kind === 'historical') continue;
+    const identity = event.materialBatchId == null ? `event:${event.batchId}` : key(event.materialBatchId);
+    const node = nodes.get(identity);
+    if (node) node.event = event;
+    else nodes.set(identity,{id:event.batchId,name:event.batchName,sequenceNumber:event.sequenceNumber,businessDate:event.businessDate,event});
+  }
+  const timeline = [...nodes.values()];
+  const rank = businessBatchRank(timeline);
+  if (rank) timeline.sort((a,b)=>rank(b)-rank(a));
+  const usage = timeline.filter(node => node.fact ? !node.fact.productConflict && !node.fact.orderUncertain
+    : node.event && ['baseline','appeared','continued','restored'].includes(node.event.kind));
+  return {timeline,first:rank ? usage.at(-1) : undefined,recent:rank ? usage[0] : undefined};
+}
+
+function DrawingLifecycleTimeline({ drawing, onOpen, onReplacement, previewOnly }: {
+  drawing: DrawingDetailView; onOpen(id:number):Promise<void>; onReplacement(id:number):void; previewOnly:boolean;
+}) {
+  const {timeline} = drawingTimeline(drawing);
   const lifecycle = drawing.lifecycle;
-  const latest = lifecycle?.latest;
-  const state = lifecycle?.state;
+  const manualEvents = lifecycle?.systemEvents ?? [];
   return <section className="drawing-detail-group"><h3>03 批次使用记录</h3>
-    <dl className="drawing-business-summary">
-      <div><dt>版本状态</dt><dd><DrawingVersionBadge state={state}/></dd></div>
-      {latest && state === 'current' && <div><dt>当前有效批次</dt><dd>{latest.batchName}</dd></div>}
-      {latest && state === 'replaced' && <div><dt>替代图号及批次</dt><dd>{latest.replacementCode ?? '未记录'} · {latest.batchName}</dd></div>}
-      {latest && state === 'cancelled' && <div><dt>取消生效批次</dt><dd>{latest.batchName}</dd></div>}
-      {(!state || state === 'pending') && <div><dt>待确认原因</dt><dd>{latest?.reason ?? (latest ? '同一业务槽位存在多个候选或颜色不一致' : '尚未取得可确认的结案批次快照')}</dd></div>}
-    </dl>
-    {lifecycle?.events.length ? <ol>{lifecycle.events.map(event => <li key={`${event.batchId}:${event.kind}`}>
-      {event.batchName} · {lifecycleLabels[event.kind]}{event.replacementCode && ` · ${event.replacementCode}`}
-    </li>)}</ol> : <p className="muted-text">暂无批次使用记录</p>}
-    {!!lifecycle?.anomalies?.length && <ul>{lifecycle.anomalies.map(event => <li key={event.id}>
-      系统记录 · <time dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
-      {' · 批次快照异常 · '}{event.reason}
-    </li>)}</ul>}
-    {!!lifecycle?.systemEvents?.length && <ul>{lifecycle.systemEvents.map(event => <li key={event.id}>
-      系统记录 · <time dateTime={event.recordedAt}>{new Date(event.recordedAt).toLocaleString()}</time>
-      {' · 人工业务状态变更为'}{drawingStatusPresentation({ status: event.newStatus as DrawingView['status'], deletedAt: null, deletionMode: null }).label}
-    </li>)}</ul>}
+    {timeline.length || manualEvents.length ? <ol className="drawing-closeout-timeline" aria-label="批次生命周期" role="list">
+      {timeline.map(node => {
+        const event = node.event;
+        const current = lifecycle?.state === 'current' && event && lifecycle.latest?.batchId === event.batchId;
+        const replacement = event?.replacementId && event.replacementOrigin
+          ? event.replacementId * (event.replacementOrigin === 'historical' ? -1 : 1) : null;
+        const files = node.fact?.files ?? [];
+        const uncertain = Boolean(node.fact?.productConflict || node.fact?.orderUncertain || event?.kind === 'pending');
+        return <li key={node.fact ? `fact:${node.fact.id}` : `event:${node.id}`} data-tone={uncertain ? 'uncertain' : current ? 'current' : event?.kind==='replaced' ? 'replaced' : 'history'}>
+          {node.businessDate && <time className="drawing-timeline-date" dateTime={node.businessDate}>{node.businessDate}</time>}
+          <strong className="drawing-timeline-batch">{node.name}</strong>
+          <div className="drawing-timeline-message">
+            <strong>{event && event.kind !== 'pending' ? lifecycleLabels[event.kind] : '已识别定稿'}{current && '（当前批次）'}</strong>
+            {event && event.kind !== 'pending' && <p className="muted-text">{eventDescriptions[event.kind]}</p>}
+            {node.fact?.productConflict && <p>批次与图号的产品归属不一致</p>}
+            {node.fact?.orderUncertain && <p>批次业务顺序待核对</p>}
+          </div>
+          {event?.kind==='replaced' && replacement && replacement !== drawing.id && event.replacementCode &&
+            <button type="button" className={`text-button drawing-replacement-link${files.length ? '' : ' drawing-timeline-action'}`} onClick={()=>onReplacement(replacement)}>查看 {event.replacementCode}</button>}
+          {files.length > 0 && <details className="drawing-timeline-files">
+            <summary>查看定稿 PDF（{files.length}）</summary>
+            <ul>{files.map(file=><li key={file.pdfIndexId}><span title={file.relativePath}>{displayFileName(file.fileName)}</span>
+              <button type="button" className="text-button" disabled={previewOnly} onClick={()=>void onOpen(file.pdfIndexId)}>打开位置</button></li>)}</ul>
+          </details>}
+        </li>;
+      })}
+      {manualEvents.slice().reverse().map(event => <li key={`manual:${event.id}`} data-tone="history">
+        <div className="drawing-timeline-date"><DrawingLifecycleTime value={event.recordedAt}/></div>
+        <div className="drawing-timeline-message"><strong>人工业务状态变更</strong><p>{drawingStatusPresentation({status:event.newStatus as DrawingView['status'],deletedAt:null,deletionMode:null}).label}</p></div>
+      </li>)}
+    </ol> : <p className="drawing-empty-detail muted-text">暂无可展示的 03 定稿索引</p>}
   </section>;
+}
+
+function DrawingLifecycleTime({ value }: { value: string }) {
+  return <time dateTime={value}>{new Date(value).toLocaleString('zh-CN', { hour12: false })}</time>;
 }
 
 function DrawingStatusBadge({ drawing }: { drawing: DrawingView }) {
@@ -576,11 +670,11 @@ function DrawingStatusBadge({ drawing }: { drawing: DrawingView }) {
     title={state === 'reserved' ? '仅占号，未正式使用' : undefined}>{label}</span>;
 }
 
-function DrawingDetailPanel({associationEditor, onNavigateBom, selected, contextBatchId, contextProductId, editing, onManage, onCancelManage, onSave, staged, onNavigatePdf, errorMessage, previewOnly = false, maintaining, pdfKeyword, setPdfKeyword, pdfCandidates, selectedPdfId,
+function DrawingDetailPanel({associationEditor, onNavigateBom, onReplacement, selected, contextBatchId, contextProductId, editing, onManage, onCancelManage, onSave, staged, onNavigatePdf, errorMessage, previewOnly = false, maintaining, pdfKeyword, setPdfKeyword, pdfCandidates, selectedPdfId,
   setSelectedPdfId, onClose, onStatus, onOpen, onSearchPdf, onAssociate, onHistoricalStatus,
   forceReleaseAction, onBeginDelete, deletionPreview, deletionMode, setDeletionMode, deletionReason, setDeletionReason,
   deletionConfirmation, setDeletionConfirmation, onConfirmDelete, onCancelDelete, onRestore, onError }: {
-  onNavigateBom?(target:{productId:number;bomVersionId:number}):void; associationEditor?: import('react').ReactNode; contextBatchId?: number; contextProductId?: number; editing: boolean; onManage(): void; onCancelManage(): void; onSave(): void; staged: Array<{pdfId:number;type:'source'|'outlined'}>; onNavigatePdf?(): void;
+  onReplacement(id:number):void; onNavigateBom?(target:{productId:number;bomVersionId:number}):void; associationEditor?: import('react').ReactNode; contextBatchId?: number; contextProductId?: number; editing: boolean; onManage(): void; onCancelManage(): void; onSave(): void; staged: Array<{pdfId:number;type:'source'|'outlined'}>; onNavigatePdf?(): void;
   selected: DrawingDetailView; errorMessage: string; previewOnly?: boolean; maintaining: boolean; pdfKeyword: string; setPdfKeyword(value: string): void;
   pdfCandidates: PdfFileView[]; selectedPdfId: string; setSelectedPdfId(value: string): void; onClose(): void;
   onStatus(target: 'active' | 'voided'): Promise<void>; onOpen(id: number | DrawingObservedFileRequest): Promise<void>;
@@ -596,54 +690,75 @@ function DrawingDetailPanel({associationEditor, onNavigateBom, selected, context
 }) {
 
   const { state, label } = drawingStatusPresentation(selected);
+  const {first,recent} = drawingTimeline(selected);
+  const judgment = selected.judgmentStatus ?? selected.lifecycle?.judgmentStatus ?? 'undetermined';
+  const [requestedStatus,setStatusDraft] = useState<string|null>(null);
+  const statusDraft = requestedStatus ?? state;
   const canChangeStatus = !previewOnly && !maintaining && ['reserved', 'active', 'inactive'].includes(state);
+  async function saveStatus() {
+    if (!canChangeStatus || statusDraft === state || (statusDraft !== 'active' && statusDraft !== 'inactive')) return;
+    if (selected.origin === 'historical') await onHistoricalStatus(statusDraft);
+    else await onStatus(statusDraft === 'active' ? 'active' : 'voided');
+    setStatusDraft(null);
+  }
   return <aside id={`drawing-detail-${selected.id}`} className="drawing-maintenance workspace-drawing-detail panel-enter" aria-label="图号详情"
     onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
     <header className="drawing-detail-header">
       <div className="drawing-code-inline"><h2 title={selected.fullCode}>{selected.fullCode}</h2><CopyDrawingCode key={selected.fullCode} code={selected.fullCode} /></div>
       <button className="panel-close drawing-close-icon" aria-label="关闭图号详情" disabled={maintaining} onClick={onClose} type="button"><X size={18} strokeWidth={1.8}/></button>
-      <div className="drawing-detail-badges"><span className="drawing-origin-label">{selected.origin === 'planned' ? '正式规划' : '历史扫描'}{selected.dictionaryMappingStatus === 'unmapped' ? ' · 字典待映射' : ''}</span><DrawingStatusBadge drawing={selected} /></div>
-      {selected.displayName?.trim() && selected.displayName.trim() !== selected.fullCode && <p className="detail-name">{selected.displayName}</p>}
+      {[selected.model,selected.productCategory,selected.mainCategoryName].filter(Boolean).length > 0 &&
+        <p className="detail-name">{[selected.model,selected.productCategory,selected.mainCategoryName].filter(Boolean).join(' / ')}</p>}
     </header>
+    <dl className="drawing-detail-overview">
+      <div><dt>业务状态</dt><dd><DrawingStatusBadge drawing={selected}/></dd></div>
+      <div><dt>版本状态</dt><dd><DrawingVersionBadge state={selected.versionStatus ?? selected.lifecycle?.state}/></dd></div>
+      {([['首次使用批次',first],['最近使用批次',recent]] as const).map(([heading,batch]) => (
+        <div key={heading}><dt>{heading}</dt><dd>{batch?.name ?? '—'}
+          {batch?.businessDate && <time dateTime={batch.businessDate}>{batch.businessDate}</time>}</dd></div>
+      ))}
+    </dl>
+    {judgment !== 'normal' && <p className="drawing-judgment-note"><strong>{judgmentLabels[judgment]}</strong>
+      <span>{selected.pendingReason ?? selected.lifecycle?.pendingReason ?? '尚无可判定的结案批次证据'}</span></p>}
     {errorMessage && <p className="error-banner" role="alert">{errorMessage}</p>}
     <section className="drawing-detail-group"><h3>01 基础信息</h3><dl className="drawing-detail-attributes">
       <div><dt>SKU</dt><dd>{selected.sku ?? '待补录'}</dd></div><div><dt>型号</dt><dd>{selected.model || '待关联'}</dd></div>
       <div><dt>品牌</dt><dd>{selected.brandName || '未记录'}</dd></div><div><dt>产品类别</dt><dd>{selected.productCategory || '未记录'}</dd></div>
+      {selected.v3Evidence?.code && <div><dt>图号编码外观</dt><dd>{selected.v3Evidence.code.appearanceCode} 号</dd></div>}
+      {selected.appearanceVersionId != null && <div><dt>已关联外观版本</dt><dd>{selected.appearanceVersionLabel ?? `#${selected.appearanceVersionId}`}</dd></div>}
       <div><dt>主类别</dt><dd>{selected.mainCategoryName || '未记录'}</dd></div><div><dt>项目明细</dt><dd>{selected.projectItemName || '未记录'}</dd></div>
+      <div><dt>来源</dt><dd>{selected.origin==='planned'?'正式规划':'历史扫描'}{selected.dictionaryMappingStatus==='unmapped' && ' · 字典待映射'}</dd></div>
+      {selected.displayName && ![selected.fullCode,selected.model].includes(selected.displayName) && <div><dt>名称</dt><dd>{selected.displayName}</dd></div>}
     </dl></section>
     <section className="drawing-detail-group"><h3>02 文件信息</h3><CurrentOutlinedFiles contextProductId={contextProductId} contextBatchId={contextBatchId} key={`${selected.origin}-${selected.id}`} selected={selected} onOpen={onOpen} previewOnly={previewOnly} />    {editing && !selected.readOnly && !selected.deletedAt && <section className="drawing-detail-section pdf-association" aria-label="文件维护 / 索引维护"><h3>文件维护<span>关联现有 PDF 索引</span></h3>
       <div className="pdf-search"><input aria-label="搜索现有 PDF" value={pdfKeyword} onChange={(event) => setPdfKeyword(event.target.value)} placeholder="文件名或相对路径" />
         <button className="secondary-button" onClick={() => void onSearchPdf(pdfKeyword).catch((reason) => onError(reason instanceof Error ? reason.message : 'PDF 搜索失败'))} type="button">搜索 PDF</button></div>
       <label><span>现有 PDF 索引</span><select aria-label="现有 PDF 索引" value={selectedPdfId} onChange={(event) => setSelectedPdfId(event.target.value)}><option value="">请选择当前存在的 PDF</option>
-        {pdfCandidates.map((file) => <option key={file.id} value={file.id}>{file.fileName} · {file.relativePath}</option>)}</select></label>
+        {pdfCandidates.map((file) => <option key={file.id} value={file.id}>{displayFileName(file.fileName)} · {file.relativePath}</option>)}</select></label>
       <div className="drawing-actions"><button className="secondary-button" disabled={!selectedPdfId || maintaining} onClick={() => void onAssociate('source')} type="button">关联为源文件</button>
         <button className="secondary-button" disabled={!selectedPdfId || maintaining} onClick={() => void onAssociate('outlined')} type="button">关联为转曲后文件</button></div>
-      {staged.length > 0 && <ul aria-label="待保存 PDF 关联">{staged.map(item => <li key={`${item.pdfId}-${item.type}`}>{pdfCandidates.find(file => file.id === item.pdfId)?.fileName ?? `PDF #${item.pdfId}`} · {item.type === 'source' ? '源文件' : '转曲后文件'} · 待保存</li>)}</ul>}
+      {staged.length > 0 && <ul aria-label="待保存 PDF 关联">{staged.map(item => <li key={`${item.pdfId}-${item.type}`}>{displayFileName(pdfCandidates.find(file => file.id === item.pdfId)?.fileName ?? `PDF #${item.pdfId}`)} · {item.type === 'source' ? '源文件' : '转曲后文件'} · 待保存</li>)}</ul>}
 </section>}</section>
-    <DrawingLifecycleTimeline drawing={selected}/>
+    <DrawingLifecycleTimeline drawing={selected} onOpen={onOpen} onReplacement={onReplacement} previewOnly={previewOnly}/>
     <section className="drawing-detail-group"><h3>04 BOM关联</h3><dl className="drawing-business-summary">
       <div><dt>首次 BOM</dt><dd>{selected.firstBom ? <button className="text-button" type="button" disabled={!onNavigateBom||previewOnly||maintaining||!selected.firstBom.productId} onClick={()=>{if(selected.firstBom&&onNavigateBom)onNavigateBom({productId:selected.firstBom.productId,bomVersionId:selected.firstBom.id});}}>{selected.firstBom.model} · {selected.firstBom.businessDate??'未记录日期'}</button> : '未进入 BOM'}</dd></div>
     </dl></section>
     <section className="drawing-detail-group"><h3>05 状态与操作</h3>
-      <label className="drawing-business-status"><span>业务状态</span><select aria-label="图号业务状态"
-        disabled={!canChangeStatus} value={state} onChange={event=>{
-          const target = event.target.value;
-          if (!canChangeStatus || target === state || (target !== 'active' && target !== 'inactive')) return;
-          if (selected.origin === 'historical') void onHistoricalStatus(target);
-          else void onStatus(target === 'active' ? 'active' : 'voided');
-        }}>
+      <div className="drawing-business-status"><label><span>业务状态</span><select aria-label="图号业务状态"
+        disabled={!canChangeStatus} value={statusDraft} onChange={event=>setStatusDraft(event.target.value)}>
         {state !== 'active' && state !== 'inactive' && <option value={state} disabled>{label}</option>}
         {state !== 'deleted' && state !== 'historical' && state !== 'unknown' && <>
           <option value="active">已启用</option><option value="inactive">已停用</option>
         </>}
-      </select></label>{associationEditor}
-    <div className="drawing-detail-toolbar">{editing ? <><button className="primary-button" disabled={maintaining} onClick={onSave} type="button">保存并返回详情</button><button className="secondary-button" disabled={maintaining} onClick={onCancelManage} type="button">取消编辑</button></> : <button className="secondary-button" disabled={previewOnly} onClick={onManage} type="button">改变产品所属</button>}{onNavigatePdf && <button className="text-button" type="button" onClick={onNavigatePdf}>查看 PDF 文件</button>}</div>    {forceReleaseAction}{<section className={`drawing-detail-section danger-zone${!selected.deletedAt && !deletionPreview ? ' danger-compact' : ''}`}>
+      </select></label><button type="button" className="primary-button" disabled={!canChangeStatus || statusDraft===state}
+        onClick={()=>void saveStatus()}>保存</button></div>{associationEditor}
+    <div className="drawing-detail-toolbar">{editing ? <><button className="primary-button" disabled={maintaining} onClick={onSave} type="button">保存并返回详情</button><button className="secondary-button" disabled={maintaining} onClick={onCancelManage} type="button">取消编辑</button></> : <button className="secondary-button" disabled={previewOnly} onClick={onManage} type="button"><Layers size={16} aria-hidden="true"/>改变产品所属</button>}{onNavigatePdf && <button className="secondary-button" type="button" onClick={onNavigatePdf}><FileText size={16} aria-hidden="true"/>查看 PDF 文件</button>}</div>    {<section className={`drawing-detail-section danger-zone${!selected.deletedAt && !deletionPreview ? ' danger-compact' : ''}`}>
+      {forceReleaseAction}
       {selected.deletedAt ? <><p>删除方式：{selected.deletionMode === 'release' ? '彻底删除并释放图号' : '删除记录并保留占号'}</p>
         {selected.deletedReason && <p className="muted-text">原因：{selected.deletedReason}</p>}
         <button className="secondary-button" disabled={maintaining} onClick={() => void onRestore()} type="button">恢复记录</button>
         {selected.deletionMode === 'retain_occupied' && !deletionPreview && <button className="text-button danger" disabled={maintaining} onClick={() => void onBeginDelete()} type="button">检查引用并释放占号</button>}</> : null}
       {(!selected.deletedAt || selected.deletionMode === 'retain_occupied') && (!deletionPreview ? !selected.deletedAt && <>
-          <button className="text-button danger" disabled={maintaining} onClick={() => void onBeginDelete('retain_occupied')} type="button">删除图号（保留占号）</button><button className="text-button danger" disabled={maintaining} onClick={()=>void onBeginDelete('release')} type="button">取消占号并删除</button></>
+          <button className="text-button danger" disabled={maintaining} onClick={() => void onBeginDelete('retain_occupied')} type="button"><Trash2 size={15} aria-hidden="true"/>删除图号（保留占号）</button><button className="text-button danger" disabled={maintaining} onClick={()=>void onBeginDelete('release')} type="button">取消占号并删除</button></>
           : <div className="drawing-delete-panel">
             <p>{deletionPreview.origin === 'planned' ? '正式规划' : '历史扫描'}</p>
             <DeletionReferenceSummary preview={deletionPreview} />
@@ -686,7 +801,7 @@ function FileSection({title,selection,selected,onOpen,previewOnly=false}:{title:
       const label=entry.usageState==='current'?'当前批次':entry.usageState==='historical'?'历史批次':'待核实';
       return <li key={entry.key} className={`drawing-file-row drawing-batch-file-row ${entry.state}`} data-usage-state={entry.usageState}>
         <span className="drawing-file-identity"><span className="drawing-file-batch">{materialBatchLabel(entry.batchName)}{entry.batchId!==null||title==='转曲后文件'?<small className={`drawing-batch-usage ${entry.usageState}`}>{label}</small>:null}</span>
-          {entry.state==='present'?<><strong className="drawing-file-name" title={file?.fileName}>{file?.fileName}</strong>{file&&!file.indexed&&<small className="drawing-index-note">存在，未建索引</small>}{entry.files.length>1&&<small>共 {entry.files.length} 份相同内容</small>}</>:<span className="drawing-file-conflict">{entry.message??'文件无法核验'}</span>}
+          {entry.state==='present'?<><strong className="drawing-file-name" title={file?.fileName}>{file ? displayFileName(file.fileName) : null}</strong>{file&&!file.indexed&&<small className="drawing-index-note">存在，未建索引</small>}{entry.files.length>1&&<small>共 {entry.files.length} 份相同内容</small>}</>:<span className="drawing-file-conflict">{entry.message??'文件无法核验'}</span>}
         </span>
         {canOpen&&<button className="text-button" type="button" disabled={previewOnly} title={previewOnly?'Mock 不支持磁盘操作':undefined} aria-label={`打开${title} ${file.fileName} 的位置`} onClick={()=>void onOpen(file.pdfIndexId??{kind:'drawing-file',origin:selected.origin,recordId:Math.abs(selected.id),relativePath:file.relativePath})}>打开位置</button>}
       </li>;

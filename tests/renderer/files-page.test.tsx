@@ -331,7 +331,7 @@ describe('FilesPage', () => {
     expect(await screen.findByText('新增')).toBeVisible();
     expect(screen.getByText('删除/缺失')).toBeVisible();
     expect(screen.getByText('变化')).toBeVisible();
-    expect(screen.getByText('二维码 · new.png', { selector: '.scan-change-group span' })).toBeVisible();
+    expect(screen.getByText('二维码 · new', { selector: '.scan-change-group span' })).toBeVisible();
     expect(screen.getByText('PDF · gone', { selector: '.scan-change-group span' })).toBeVisible();
     expect(screen.getByText('PDF · edited', { selector: '.scan-change-group span' })).toBeVisible();
     expect(api.getFileScanChanges).toHaveBeenCalledWith(11);

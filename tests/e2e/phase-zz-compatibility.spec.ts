@@ -66,7 +66,7 @@ test('compatibility correction scans history, preserves occupancy, and reports c
   const historicalResult = page.getByRole('row').filter({
     has: page.getByRole('button', { name: '02.0404.010.0401007', exact: true }),
   });
-  await expect(page.getByRole('columnheader',{name:'来源',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('columnheader',{name:'来源',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'列设置',exact:true}).click();
   await page.getByRole('checkbox',{name:'显示来源列'}).check();
   await page.getByRole('button',{name:'列设置',exact:true}).click();

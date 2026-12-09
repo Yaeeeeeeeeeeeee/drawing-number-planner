@@ -1,3 +1,4 @@
+import { displayFileName } from '../format/pdf-file-name';
 import { useEffect, useRef, useState } from 'react';
 import { ActionToast } from '../components/ActionToast';
 import { PageHeader } from '../components/PageHeader';
@@ -78,7 +79,7 @@ export function PackagingTemplatesPage({api,active=true}:{api:PlannerApi;active?
             await load();
           }} onCancel={()=>setTemplateEditor(false)}/>}
         <DataTable tableId="packaging-templates" items={visibleTemplates} columns={[
-          {key:'name',label:'模板 / 原始文件',width:220,render:t=><><strong>{t.name}</strong><small>{t.fileName}</small></>},
+          {key:'name',label:'模板 / 原始文件',width:220,render:t=><><strong>{t.name}</strong><small title={t.fileName}>{displayFileName(t.fileName)}</small></>},
           {key:'project',label:'资料类别 / 项目',width:180,render:t=><>{lookups.mains.find(m=>m.id===t.mainCategoryId)?.name}<small>{projectName(t.projectItemId)}</small></>},
           {key:'products',label:'适用范围',width:220,render:t=><>{t.brandIds.length?t.brandIds.map(id=>lookups.brands.find(b=>b.id===id)?.name??`品牌 #${id}`).join('、'):'全部品牌'}<small>{t.productIds.length?t.productIds.map(id=>lookups.products.find(p=>p.id===id)?.model??`产品 #${id}`).join('、'):'全部型号'}</small></>},
           {key:'range',label:'尺寸范围',width:240,render:t=><>{templateRanges(catalog,t).map((range,index)=><small key={index}>{range}</small>)}</>},{key:'fileStatus',label:'原始文件状态',width:150,render:t=>fileStatus[t.id]??'待检查'},{key:'status',label:'状态',width:85,render:t=>t.status==='active'?'启用':'停用'},

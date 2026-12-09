@@ -136,6 +136,7 @@ it('uses explicit confirmed drawing attribution for PDF product/version filters 
  const {DrawingReuseService}=await import('../../src/core/drawings/drawing-reuse-service');const reuse=new DrawingReuseService(db);
  const input={signedId:-file.historicalDrawingId!,productId:product.id,appearanceVersionId:target,reason:'同产品新外观明确沿用'};
  const reusePreview=reuse.preview(input);reuse.confirm({...input,fingerprint:reusePreview.fingerprint,confirmed:true});
+ expect(db.prepare('select status from historical_drawing_numbers where id=?').pluck().get(file.historicalDrawingId)).toBe('inactive');
  expect(service.search({productId:product.id,appearanceVersionId:target}).items.map(row=>row.id)).toEqual([file.id]);
  expect(service.navigation().appearances).toContainEqual({appearanceVersionId:target,count:1});
 

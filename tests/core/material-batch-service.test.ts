@@ -245,3 +245,54 @@ it('preserves distinct real batch paths with the same display name and renames o
  expect(db.prepare('select * from pdf_files order by id').all()).toEqual(beforeFiles);
  expect(()=>service.rename(first,'stale name',0)).toThrow('批次名称已变化');
 });
+
+it('returns 03 facts by exact index identity and ignores stale, source, and misassigned paths', () => {
+  const dir = '洗碗机\\FIX-T40';
+  const later = insertBatch(dir,'02.20260303');
+  const earlier = insertBatch(dir,'01.20260202');
+  const id = insertHistorical('02.0209.010.0401001');
+  insertFile(later,id,'定稿');
+  insertFile(earlier,id,'副本1');
+  insertFile(earlier,id,'副本2');
+  insertFile(earlier,id,'索引缺失',now,'outlined',false);
+  insertFile(earlier,id,'源稿',now,'source');
+  insertFile(earlier,id,'排除');
+  db.prepare("update pdf_files set management_state='ignored' where file_name='排除.pdf'").run();
+  insertUnbatchedSource(dir,id,'误关联');
+  db.prepare("update pdf_files set material_batch_id=?,conversion_type='outlined' where file_name='误关联.pdf'").run(earlier);
+  expect(service.getDrawingBatchFacts('historical',id,null).map(batch => [batch.id,batch.files.length]))
+    .toEqual([[earlier,2],[later,1]]);
+  expect(service.getDrawingBatchFacts('planned',id,null)).toEqual([]);
+});
+
+it('keeps planned index facts visible with an ownership warning and reports tied batch order', () => {
+  const dict = new DictionaryService(db);
+  const brand = dict.create({type:'brand',code:'02',name:'品牌'});
+  const size = dict.create({type:'product_size',code:'0209',name:'尺寸'});
+  const appearance = dict.create({type:'appearance',code:'01',name:'外观'});
+  const color = dict.create({type:'color',code:'0',name:'白色'});
+  const main = dict.create({type:'main_category',code:'04',name:'印刷类'});
+  const project = dict.create({type:'project_item',code:'01',name:'铭牌',parentId:main.id});
+  const products = new ProductService(db);
+  const a = products.create({brandId:brand.id,productSizeId:size.id,sku:'A',model:'A',productCategory:'冰柜'});
+  const b = products.create({brandId:brand.id,productSizeId:size.id,sku:'B',model:'B',productCategory:'冰柜'});
+  const planned = Number(db.prepare(`insert into drawing_numbers
+    (full_code,display_name,product_id,appearance_id,color_id,main_category_id,project_item_id,
+     brand_code,product_size_code,appearance_code,color_code,main_category_code,project_item_code,sequence,status,created_at)
+    values ('02.0209.010.0401001','铭牌',?,?,?,?,?,'02','0209','01','0','04','01',1,'reserved',?)`)
+    .run(a.id,appearance.id,color.id,main.id,project.id,now).lastInsertRowid);
+  const historical = insertHistorical('02.0209.010.0401002');
+  const ids = [insertBatch('冰柜\\B-B','01.20260101'),insertBatch('冰柜\\B-B','01.20260102')];
+  for(const id of ids) insertFile(id,historical,'定稿');
+  db.prepare('update material_batches set product_id=?').run(b.id);
+  db.prepare('update pdf_files set drawing_id=?,historical_drawing_id=null').run(planned);
+  expect(service.getDrawingBatchFacts('planned',planned,a.id)).toEqual(ids.map(id =>
+    expect.objectContaining({id,productConflict:true,orderUncertain:true})));
+  expect(service.getDrawingBatchFacts('historical',historical,b.id)).toEqual([]);
+  expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(planned)).toBe('reserved');
+});
+
+it('returns no 03 facts for an empty index', () => {
+  expect(service.getDrawingBatchFacts('historical',1,null)).toEqual([]);
+  expect(service.getDrawingBatchFacts('planned',1,null)).toEqual([]);
+});

@@ -1,3 +1,4 @@
+import { DrawingLifecycleStore } from '../../src/core/drawings/drawing-lifecycle-store';
 import {ensureProductAppearance} from '../../src/core/products/appearance-identity';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,7 +81,7 @@ describe('product-level BOM service', () => {
     expect(correction).toMatchObject({id:first.id,createdAt:first.createdAt,businessChangeDate:first.businessChangeDate,previousVersionId:first.previousVersionId});
   });
 
-  it('allows editing notes with the same formerly valid drawing without allowing a new voided reference', () => {
+  it('allows adding and editing stopped BOM references with a warning', () => {
     const r = setup(); const drawing = r.draw(r.product.id, r.white.id, r.logo.id);
     const replacement = r.draw(r.product.id, r.white.id, r.logo.id);
     const item = { projectItemId: r.logo.id, drawingId: drawing.id, usesWhiteMaterial: false };
@@ -90,8 +91,26 @@ describe('product-level BOM service', () => {
     const edited = service.updateVersion(first.id, { ...input, items: [{ ...item, notes: '补录历史说明' }] }, 0).version;
     expect(edited.items[0].notes).toBe('补录历史说明');
     expect(edited.items[0].status).toBe('voided');
-    expect(() => service.updateVersion(first.id, { ...input, items: [{ ...item, drawingId: replacement.id }] }, 1)).toThrow(/作废/);
-    expect(() => service.saveVersion({ ...input, expectedCurrentVersionId: first.id })).toThrow(/作废/);
+    expect(service.updateVersion(first.id, { ...input, items: [{ ...item, drawingId: replacement.id }] }, 1).version.items[0]).toMatchObject({drawingId:replacement.id,lifecycleWarning:expect.stringContaining('停用')});
+    expect(service.saveVersion({ ...input, expectedCurrentVersionId: first.id }).version.items[0]).toMatchObject({lifecycleWarning:expect.stringContaining('停用')});
+  });
+  it.each(['replaced','cancelled'] as const)('can save a %s drawing with a nonblocking reminder',kind=>{
+    const r=setup();
+    const old=r.draw(r.product.id,r.white.id,r.logo.id);
+    const next=r.draw(r.product.id,r.white.id,r.logo.id);
+    const from={id:old.id,origin:'planned' as const,productId:r.product.id,appearanceVersionId:1,mainCategoryId:1,projectItemId:r.logo.id,colorCode:'0'};
+    const store=new DrawingLifecycleStore(db);
+    const first={id:101,name:'01',sequenceNumber:1,businessDate:null,fingerprint:'one',drawings:[from]};
+    const last={id:102,name:'02',sequenceNumber:2,businessDate:null,fingerprint:'two',drawings:kind==='cancelled' ? [] : [{...from,id:next.id}]};
+    store.observe('fixture','product',[first], '2026-01-01');
+    store.observe('fixture','product',[first,last], '2026-01-02');
+    const expected=kind==='cancelled'?'已取消使用':'已被替代';
+    const candidate=service.listCandidates({productId:r.product.id,projectItemId:r.logo.id,usesWhiteMaterial:false})
+      .find(item=>item.origin==='planned' && item.drawingId===old.id);
+    expect(candidate?.lifecycleWarning).toContain(expected);
+    const saved=service.saveVersion({productId:r.product.id,expectedCurrentVersionId:null,businessChangeDate:'2026-02-02',
+      items:[{drawingId:old.id,projectItemId:r.logo.id,usesWhiteMaterial:false}]});
+    expect(saved.version.items[0].lifecycleWarning).toContain(expected);
   });
   it('does not reuse an attachment from an item removed from the previous BOM', () => {
     const r = setup(); const logo = r.draw(r.product.id, r.white.id, r.logo.id);
@@ -238,7 +257,7 @@ describe('product-level BOM service', () => {
     expect(save('historical', unconfirmed)).toThrow(/确认产品归属/);
   });
   it('saves immutable product snapshots with date, formal fields, fixed quantity, and field diffs', () => { const r = setup(); const d = r.draw(r.product.id, r.gray.id, r.logo.id); const first = service.saveVersion({ productId: r.product.id, businessChangeDate: '2026-09-02', expectedCurrentVersionId: null, items: [{ projectItemId: r.logo.id, drawingId: d.id, usesWhiteMaterial: false, material: 'PET', dimensions: '10', position: 'front', notes: 'n' }] }); const second = service.saveVersion({ productId: r.product.id, businessChangeDate: '2026-09-03', expectedCurrentVersionId: first.version.id, items: [{ projectItemId: r.logo.id, drawingId: d.id, usesWhiteMaterial: false, material: 'PP', dimensions: '10', position: 'front', notes: 'n' }] }); expect(first.version.items[0]).toMatchObject({ quantity: 1, material: 'PET' }); expect(second.diff[0].type).toBe('replaced'); expect(service.getVersion(first.version.id).items[0].material).toBe('PET'); });
-  it('rejects invalid drawings, duplicates, empty BOMs and invalid dates', () => { const r = setup(); const own = r.draw(r.product.id, r.gray.id, r.logo.id); const other = r.draw(r.other.id, r.gray.id, r.logo.id); const wrong = r.draw(r.product.id, r.gray.id, r.manual.id); db.prepare("update drawing_numbers set status = 'voided' where id = ?").run(own.id); const save = (item: object) => () => service.saveVersion({ productId: r.product.id, businessChangeDate: '2026-09-02', expectedCurrentVersionId: null, items: [item as never] }); expect(save({ projectItemId: r.logo.id, drawingId: other.id, usesWhiteMaterial: false })).toThrow(/其他型号/); expect(save({ projectItemId: r.logo.id, drawingId: wrong.id, usesWhiteMaterial: false })).toThrow(/项目不一致/); expect(save({ projectItemId: r.logo.id, drawingId: own.id, usesWhiteMaterial: false })).toThrow(/作废/); expect(() => service.saveVersion({ productId: r.product.id, businessChangeDate: 'bad', expectedCurrentVersionId: null, items: [] })).toThrow(/日期/); });
+  it('rejects invalid drawings, duplicates, empty BOMs and invalid dates', () => { const r = setup(); const own = r.draw(r.product.id, r.gray.id, r.logo.id); const other = r.draw(r.other.id, r.gray.id, r.logo.id); const wrong = r.draw(r.product.id, r.gray.id, r.manual.id); db.prepare("update drawing_numbers set status = 'voided' where id = ?").run(own.id); const save = (item: object) => () => service.saveVersion({ productId: r.product.id, businessChangeDate: '2026-09-02', expectedCurrentVersionId: null, items: [item as never] }); expect(save({ projectItemId: r.logo.id, drawingId: other.id, usesWhiteMaterial: false })).toThrow(/其他型号/); expect(save({ projectItemId: r.logo.id, drawingId: wrong.id, usesWhiteMaterial: false })).toThrow(/项目不一致/); expect(save({ projectItemId: r.logo.id, drawingId: own.id, usesWhiteMaterial: false })().version.items[0].lifecycleWarning).toContain('停用'); expect(() => service.saveVersion({ productId: r.product.id, businessChangeDate: 'bad', expectedCurrentVersionId: null, items: [] })).toThrow(/日期/); });
   it('requires exactly one modern or legacy drawing reference for direct core calls', () => {
     const r = setup(); const drawing = r.draw(r.product.id, r.gray.id, r.logo.id);
     const save = (item: object) => () => service.saveVersion({ productId: r.product.id, businessChangeDate: '2026-09-02',

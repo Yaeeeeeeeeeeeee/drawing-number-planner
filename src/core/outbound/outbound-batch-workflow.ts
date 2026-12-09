@@ -1,3 +1,4 @@
+import { drawingLifecycleWarning } from '../drawings/drawing-lifecycle-warning.js';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { win32 } from 'node:path';
@@ -208,19 +209,24 @@ export class OutboundBatchWorkflow {
       const confirmation = confirmations.find(item => item.pdfFileId === file.id && item.reason.trim().length >= 5 && !!hash && item.contentSha256 === hash);
       const isExtra = extras.includes(file.id);
       const linked = !!file.fullCode && !!file.projectItemId && file.matchStatus === 'matched';
-      const drawingAvailable = this.drawingAvailable(file);
+      const drawing = recordId===null ? undefined : this.db.prepare(
+        `select status from ${origin==='planned'?'drawing_numbers':'historical_drawing_numbers'} where id=? and deleted_at is null`,
+      ).get(recordId) as {status:string}|undefined;
+      const drawingAvailable = recordId===null || !!drawing;
+      const warning = drawing && recordId!==null ? drawingLifecycleWarning(this.db,origin,recordId,drawing.status) : null;
       const safeName = isSafeWindowsNameComponent(file.fileName) && file.fileName === win32.basename(file.relativePath) && file.fileName.length <= 255;
       const unverifiedChange = input.materialType === 'update' && input.packageMode === 'change_only' && !baseline;
       const needsConfirmation = unverifiedChange || isExtra || !belongs && !bomItem || !linked || conflict || differentCodeSameContent || unresolvedBaseline;
       const selectable = !!fact && file.isPresent && outlined && safeName && drawingAvailable && (!needsConfirmation || !!confirmation);
       const detail = !safeName ? '文件名与索引路径不一致或包含不安全字符' : !outlined ? '缺少转曲后文件'
-        : inspections.get(file.id)?.problem ?? (!drawingAvailable ? '关联图号已删除或停用，须在文件中心重新确认'
+        : inspections.get(file.id)?.problem ?? (!drawingAvailable ? '关联图号已删除或不存在，须在文件中心重新确认'
           : conflict ? '同项目多版本或同图号内容不同' : differentCodeSameContent ? '不同图号但内容相同，请核查图号版本和业务关系'
             : unresolvedBaseline ? '对比基准文件缺失或存在多个版本，请人工核查'
               : unverifiedChange ? '本次变更缺少可靠对比基准，请人工核对并确认'
               : isExtra ? '额外资料需明确确认其实际来源' : !belongs && !bomItem ? simplified ? '产品关联冲突，需人工核对' : '产品或外观归属需人工确认'
                 : !bomItem ? '未关联 BOM' : null);
       return {
+        ...(warning ? {lifecycleWarning:warning} : {}),
         slotKey: slot(file), fullCode: file.fullCode, projectItemId: file.projectItemId, projectItemName: file.projectItemName ?? '项目待确认',
         changeVerified: input.materialType !== 'update' || !!baseline || !!confirmation,
         pdfFileId: file.id, fileName: file.fileName, relativePath: file.relativePath,
@@ -256,12 +262,6 @@ export class OutboundBatchWorkflow {
     const visibleItems = input.materialType === 'update' && input.packageMode === 'change_only'
       ? items.filter(item => item.change !== 'copied' && item.change !== 'carried_forward') : items;
     return { packageName, items: visibleItems, fingerprint, liveFiles, appearanceFacts, warnings, baselineBatchId: baseline?.id ?? null, bomCheck, batchCompleteness: batch.completeness };
-  }
-
-  private drawingAvailable(file: OutboundIndexedFile): boolean {
-    if (file.drawingId !== null) return !!this.db.prepare("select 1 from drawing_numbers where id=? and deleted_at is null and status<>'voided'").get(file.drawingId);
-    if (file.historicalDrawingId !== null) return !!this.db.prepare("select 1 from historical_drawing_numbers where id=? and deleted_at is null and status<>'inactive'").get(file.historicalDrawingId);
-    return true; // Unrecognized indexed PDFs require explicit hash-bound manual confirmation.
   }
 
   private inspect(root: string, file: OutboundIndexedFile): FileInspection {

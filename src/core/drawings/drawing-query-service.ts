@@ -1,3 +1,4 @@
+import { describeDrawingEvidence, readV3DrawingEvidence } from './drawing-lifecycle-v3-evidence.js';
 import { DrawingLifecycleStore } from './drawing-lifecycle-store.js';
 import { pdfWorkspaceKey } from '../files/pdf-management.js';
 import {observeDrawingFiles,resolveObservedPath,type DrawingFileObservation,type ObservationIndex,type ObservedBatch} from '../files/drawing-file-observation.js';
@@ -46,11 +47,10 @@ export class DrawingQueryService {
     const result = this.repository.search(filters, page, pageSize);
     return {
       ...result,
-      items: result.items.map((item) => ({
-        ...item,
-        versionStatus: this.lifecycle.readState(item.origin,Math.abs(item.id),pdfWorkspaceKey(this.workspaceRoot?.()??null)),
-        batchUsage: this.batches.getDrawingUsage(item.fullCode, item.status),
-      })),
+      items: result.items.map((item) => {
+        const {state,judgmentStatus,pendingReason} = this.lifecycle.readState(item.origin,Math.abs(item.id),pdfWorkspaceKey(this.workspaceRoot?.()??null));
+        return {...item,versionStatus:state,judgmentStatus,pendingReason,batchUsage:this.batches.getDrawingUsage(item.fullCode,item.status)};
+      }),
       page,
       pageSize,
     };
@@ -80,7 +80,10 @@ export class DrawingQueryService {
     if (!drawing) throw new DrawingQueryError('NOT_FOUND', '图号记录不存在');
     const observe=(files:typeof drawing.sourceFiles)=>this.workspaceRoot?files.map(file=>{const fact=inspectIndexedPdfPresence(this.workspaceRoot!(),file);return{...file,indexedIsPresent:file.isPresent,isPresent:fact.status==='present'||fact.status==='index-stale',presenceStatus:fact.status,presenceMessage:fact.message};}):files;
     const lifecycle = this.lifecycle.read(drawing.origin,Math.abs(drawing.id),pdfWorkspaceKey(this.workspaceRoot?.()??null));
-    return { ...drawing,lifecycle,versionStatus:lifecycle.state,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
+    const batchFacts = drawing.deletedAt ? [] : this.batches.getDrawingBatchFacts(drawing.origin,Math.abs(drawing.id),drawing.productId);
+    const v3Evidence = drawing.deletedAt ? undefined : readV3DrawingEvidence(this.database,drawing,this.batches,batchFacts);
+    const pendingReason = lifecycle.pendingReason ?? (lifecycle.judgmentStatus==='undetermined' && v3Evidence ? describeDrawingEvidence(v3Evidence) : undefined);
+    return { ...drawing,batchFacts,v3Evidence,lifecycle,versionStatus:lifecycle.state,judgmentStatus:lifecycle.judgmentStatus,pendingReason,fileObservation:this.observeFiles(drawing),sourceFiles:observe(drawing.sourceFiles),outlinedFiles:observe(drawing.outlinedFiles), ...this.firstBusinessReferences(id), associationEvidence: this.associations.preview(undefined,[id]).records[0]?.evidence ?? [], associationHistory: this.associations.history(id), batchUsage: this.batches.getDrawingUsage(drawing.fullCode, drawing.status) };
   }
 
   private observeFiles(drawing: ReturnType<DrawingRepository['getDetail']> & {}): DrawingFileObservation {

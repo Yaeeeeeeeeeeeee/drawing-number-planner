@@ -1,0 +1,112 @@
+name: Lifecycle V3 UI Windows installer
+on:
+  push:
+    branches: [codex/lifecycle-v3-ui-release]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PLANNER_ACCEPTANCE_REVISION: ${{ github.sha }}
+jobs:
+  package-and-verify:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: app-source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Recover only the hash-pinned published stable runtime
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'dnp-v120-runtime-base.exe'
+          Invoke-WebRequest -Uri 'https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.2.0/DrawingNumberPlanner-1.2.0-Windows-x64-Setup.exe' -OutFile $setup -MaximumRetryCount 3 -RetryIntervalSec 2
+          if ((Get-Item $setup).Length -ne 145102853 -or (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant() -ne '0803cafaa91d28f79c9e0bfd0b51d7956cdd9b672ad9d076d157cb6dbd307f38') { throw 'Published runtime installer hash/size mismatch' }
+          $runtime = Join-Path (Get-Location).Path 'existing-stable'
+          $log = Join-Path $env:RUNNER_TEMP 'stable-runtime-install.log'
+          $process = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$runtime`"", "/LOG=`"$log`"") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw 'Stable runtime recovery failed' }
+          # Installer-generated program metadata only, inside this disposable runner directory.
+          foreach ($name in @('installation.id', 'unins000.exe', 'unins000.dat', 'unins000.msg')) {
+            $file = Join-Path $runtime $name
+            if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+          }
+      - name: Build the exact clean application source
+        shell: pwsh
+        working-directory: app-source
+        run: |
+          if ((git rev-parse HEAD) -ne $env:PLANNER_ACCEPTANCE_REVISION -or (git status --porcelain)) { throw 'Source must be exact and clean' }
+          npx --yes pnpm@11.25.0 install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+          node node_modules/typescript/bin/tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { throw 'Typecheck failed' }
+          node node_modules/vite/bin/vite.js build
+          if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed' }
+          node node_modules/typescript/bin/tsc -p tsconfig.main.json
+          if ($LASTEXITCODE -ne 0) { throw 'Main/preload build failed' }
+      - name: Verify every original runtime hash and bundle current Main/service/preload/renderer
+        shell: pwsh
+        run: |
+          node scripts/repack-comprehensive-windows.mjs app-source existing-stable Comprehensive-Windows (Join-Path $env:RUNNER_TEMP 'dnp-v120-runtime-base.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Verified repack failed' }
+      - name: Build Chinese installer with custom directory page
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force installer | Out-Null
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          $version = (Get-Content Comprehensive-Windows/resources/app/package.json -Raw | ConvertFrom-Json).version
+          & $compiler "/DApplicationVersion=$version" "/DPackageRoot=$((Resolve-Path Comprehensive-Windows).Path)" "/DInstallerOutput=$((Resolve-Path installer).Path)" scripts/comprehensive-windows-installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Chinese installer compilation failed' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath "installer/图号规划器-Windows-x64-安装包.exe" | ForEach-Object { Write-Host "Installer EXE SHA256 $($_.Hash)" }
+      - name: Install to a Chinese custom path and compare every installed file hash
+        shell: pwsh
+        run: |
+          $installed = Join-Path $env:RUNNER_TEMP '图号规划器-综合改版-自定义安装路径'
+          $process = Start-Process (Resolve-Path 'installer/图号规划器-Windows-x64-安装包.exe').Path -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installed`"") -PassThru
+          if (!$process.WaitForExit(120000)) { $process.Kill(); throw 'Install timed out' }
+          if ($process.ExitCode -ne 0) { throw 'Install failed' }
+          $root = (Resolve-Path Comprehensive-Windows).Path
+          $count = 0
+          Get-ChildItem $root -File -Recurse -Force | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($root, $_.FullName)
+            $target = Join-Path $installed $relative
+            if (!(Test-Path $target) -or (Get-FileHash $_.FullName -Algorithm SHA256).Hash -ne (Get-FileHash $target -Algorithm SHA256).Hash) { throw "Installed hash mismatch: $relative" }
+            $count++
+          }
+          @{ installed=$installed; verifiedFiles=$count; revision=$env:PLANNER_ACCEPTANCE_REVISION } | ConvertTo-Json | Set-Content installer/installed-file-hash-verification.json
+          "COMPREHENSIVE_INSTALLED=$installed" >> $env:GITHUB_ENV
+      - name: Verify native application and document installer identity
+        shell: pwsh
+        run: |
+          node scripts/verify-lifecycle-v3-ui-windows.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Installed application verification failed' }
+          $short = $env:PLANNER_ACCEPTANCE_REVISION.Substring(0,7)
+          $name = "DrawingNumberPlanner-1.7.0-Lifecycle-V3-$short-Windows-x64-Setup.exe"
+          Rename-Item -LiteralPath 'installer/图号规划器-Windows-x64-安装包.exe' -NewName $name
+          $hash = (Get-FileHash "installer/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii installer/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lifecycle-ui-windows-evidence-${{ github.sha }}
+          path: |
+            installer/*.json
+            installer/*.txt
+            installer/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lifecycle-ui-windows-setup-${{ github.sha }}
+          path: installer/*.exe
+          if-no-files-found: error

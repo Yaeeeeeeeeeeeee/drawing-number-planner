@@ -68,7 +68,7 @@ describe('OutboundPage', () => {
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: '预览文件' }));
-    await screen.findByText('铭牌（转曲）.pdf');
+    await screen.findByText('铭牌（转曲）');
     fireEvent.click(screen.getByRole('button',{name:'查看'}));
     expect(await screen.findByText(status==='missing'?'未关联 BOM':'已关联 BOM')).toBeVisible();
     expect(screen.getByRole('button',{name:'生成压缩包'})).toBeEnabled();
@@ -127,7 +127,7 @@ describe('OutboundPage', () => {
     window.plannerDesktop = { showOutboundPackageInFolder } as never;
     render(<PackageHistory api={api as never} productId={3} />);
     fireEvent.click(screen.getByText('已生成的压缩包',{selector:'summary'}));
-    expect(await screen.findByText('历史包-2.zip')).toBeVisible();
+    expect(await screen.findByText('历史包-2')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '打开历史包第2份位置' }));
     await waitFor(() => expect(showOutboundPackageInFolder).toHaveBeenCalledWith(90, 2));
     expect(screen.queryByText('NaN MB')).not.toBeInTheDocument();
@@ -187,10 +187,10 @@ describe('OutboundPage', () => {
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: '预览文件' }));
-    await screen.findByText('铭牌（转曲）.pdf');
+    await screen.findByText('铭牌（转曲）');
     fireEvent.click(screen.getByRole('button', { name: '生成压缩包' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认生成' }));
-    expect(await screen.findByText('资料-2.zip')).toBeVisible();
+    expect(await screen.findByText('资料-2')).toBeVisible();
     expect(screen.queryByText('资料.zip')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '打开第2份位置' }));
     await waitFor(() => expect(showOutboundPackageInFolder).toHaveBeenCalledWith(9, 2));
@@ -263,7 +263,7 @@ describe('OutboundPage', () => {
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'),{target:{value:'8'}});
     fireEvent.click(screen.getByRole('button',{name:'预览文件'}));
-    await screen.findByText('铭牌（转曲）.pdf');
+    await screen.findByText('铭牌（转曲）');
     expect(screen.getByRole('button',{name:'生成压缩包'})).toBeDisabled();
     fireEvent.click(screen.getByRole('button',{name:'查看'}));
     fireEvent.change(screen.getByLabelText('人工确认依据'),{target:{value:'已核对相同图号的实际内容'}});
@@ -305,7 +305,7 @@ describe('OutboundPage', () => {
       await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'), { target: { value: '8' } });
       fireEvent.click(screen.getByRole('button', { name: '预览文件' }));
-      await screen.findByText('铭牌（转曲）.pdf');
+      await screen.findByText('铭牌（转曲）');
       const generateButton=screen.getByRole('button', { name: '生成压缩包' });
       await waitFor(()=>expect(generateButton).toBeEnabled());fireEvent.click(generateButton);
     fireEvent.click(await screen.findByRole('button', { name: '确认生成' }));
@@ -313,7 +313,7 @@ describe('OutboundPage', () => {
         materialType, previewToken: 'preview-1', selectedPdfFileIds: [41],
       })));
       expect(await screen.findByRole('table',{name:'ZIP 分包结果'})).toBeVisible();
-      expect(screen.getByText(`${materialType}.zip`)).toBeVisible();
+      expect(within(screen.getByRole('table',{name:'ZIP 分包结果'})).getByText(materialType)).toBeVisible();
       expect(screen.getByText('1 个')).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: '打开第1份位置' }));
       await waitFor(() => expect(showOutboundPackageInFolder).toHaveBeenCalledWith(packageResult.id, 1));
@@ -343,7 +343,7 @@ describe('OutboundPage', () => {
     fireEvent.change(screen.getByLabelText('资料批次'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: '预览文件' }));
     await waitFor(() => expect(api.previewOutboundPackage).toHaveBeenCalledWith(expect.objectContaining({ workflowVersion:2,productId: 3, selectedMaterialBatchId: 8, materialType: 'update', packageMode: 'current_complete' })));
-    expect(await screen.findByText('铭牌（转曲）.pdf')).toBeVisible();
+    expect(await screen.findByText('铭牌（转曲）')).toBeVisible();
     expect(screen.getAllByText('缺失').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: '全选可用文件' })).toBeVisible();
     expect(screen.getByRole('button', { name: '生成压缩包' })).toBeEnabled();
@@ -364,7 +364,7 @@ describe('OutboundPage', () => {
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: '预览文件' }));
-    await screen.findByText('铭牌（转曲）.pdf');
+    await screen.findByText('铭牌（转曲）');
     const generateButton=screen.getByRole('button',{name:'生成压缩包'});
     await waitFor(()=>expect(generateButton).toBeEnabled());
     fireEvent.click(generateButton);
@@ -408,7 +408,7 @@ describe('OutboundPage', () => {
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'), { target: { value: '8' } });
     fireEvent.click(screen.getByRole('button', { name: '预览文件' }));
-    await screen.findByText('铭牌（转曲）.pdf');
+    await screen.findByText('铭牌（转曲）');
     await waitFor(()=>expect(screen.getByRole('button',{name:'生成压缩包'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '生成压缩包' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认生成' }));
@@ -438,7 +438,7 @@ describe('OutboundPage', () => {
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'), { target: { value: '8' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '预览文件' })); });
-    await screen.findByText('A铭牌.pdf');
+    await screen.findByText('A铭牌');
     fireEvent.click(screen.getByRole('button', { name: '生成压缩包' }));
     fireEvent.click(await screen.findByRole('button', { name: '确认生成' }));
     await screen.findByRole('table',{name:'ZIP 分包结果'});
@@ -447,7 +447,7 @@ describe('OutboundPage', () => {
 
     fireEvent.change(screen.getByLabelText('打包模式'),{target:{value:'current_complete'}});
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '预览文件' })); });
-    await screen.findByText('B说明书.pdf');
+    await screen.findByText('B说明书');
     expect(screen.getByRole('heading', { name: '邮件草稿' })).toBeVisible();
     expect(await screen.findByLabelText('主题')).toHaveValue('A包');
     fireEvent.click(await screen.findByRole('button', { name: '生成邮件内容' }));
@@ -721,7 +721,7 @@ describe('OutboundPage', () => {
     await selectLoadedProduct();
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('资料批次'),{target:{value:'8'}});fireEvent.click(screen.getByRole('button',{name:'预览文件'}));
-    await screen.findByText('铭牌（转曲）.pdf');fireEvent.click(screen.getByRole('button',{name:'生成压缩包'}));
+    await screen.findByText('铭牌（转曲）');fireEvent.click(screen.getByRole('button',{name:'生成压缩包'}));
     expect(await screen.findByText('所选源文件已不可读取')).toBeVisible();
     expect(api.preflightOutboundPackage).toHaveBeenCalledWith(expect.objectContaining({workflowVersion:2,previewToken:'preview-1',selectedPdfFileIds:[41]}));
     expect(screen.getByRole('button',{name:'确认生成'})).toBeDisabled();expect(api.createOutboundPackage).not.toHaveBeenCalled();
@@ -730,7 +730,7 @@ describe('OutboundPage', () => {
     const api=apiFixture();api.previewOutboundPackage.mockResolvedValue({...preview,items:[preview.items[0]]});api.preflightOutboundPackage.mockRejectedValue(new Error('源文件内容已变化，请重新预览'));
     render(<OutboundPage api={api as never}/>);await selectLoadedProduct();
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());fireEvent.change(screen.getByLabelText('资料批次'),{target:{value:'8'}});
-    fireEvent.click(screen.getByRole('button',{name:'预览文件'}));await screen.findByText('铭牌（转曲）.pdf');fireEvent.click(screen.getByRole('button',{name:'生成压缩包'}));
+    fireEvent.click(screen.getByRole('button',{name:'预览文件'}));await screen.findByText('铭牌（转曲）');fireEvent.click(screen.getByRole('button',{name:'生成压缩包'}));
     expect(await screen.findByText('源文件内容已变化，请重新预览')).toBeVisible();expect(screen.queryByRole('dialog',{name:'外发预检'})).not.toBeInTheDocument();expect(api.createOutboundPackage).not.toHaveBeenCalled();
   });
   it('queries history through real server filters and reads immutable file/part snapshots',async()=>{
@@ -740,7 +740,7 @@ describe('OutboundPage', () => {
     fireEvent.change(screen.getByLabelText('历史SKU'),{target:{value:'OLD-SKU'}});fireEvent.change(screen.getByLabelText('历史资料类型'),{target:{value:'update'}});fireEvent.click(screen.getByRole('button',{name:'查询历史'}));
     await waitFor(()=>expect(api.listOutboundPackages).toHaveBeenLastCalledWith(undefined,expect.objectContaining({sku:'OLD-SKU',materialType:'update'})));
     fireEvent.click(await screen.findByRole('button',{name:'查看历史详情 #90'}));
-    expect(await screen.findByText(/历史原始文件.pdf/,{selector:'summary'})).toBeVisible();expect(screen.getByText(/ZIP 已不存在或不可读取/)).toBeVisible();expect(api.getOutboundPackageDetails).toHaveBeenCalledWith(90);
+    expect(await screen.findByText(/历史原始文件 ·/,{selector:'summary'})).toBeVisible();expect(screen.getByText(/ZIP 已不存在或不可读取/)).toBeVisible();expect(api.getOutboundPackageDetails).toHaveBeenCalledWith(90);
   });
 
   it('uses the simplified product/batch controls without independent appearance or baseline management',async()=>{
@@ -772,7 +772,7 @@ describe('OutboundPage', () => {
     await selectLoadedProduct();
     await waitFor(()=>expect(screen.getByRole('option',{name:'20260910'})).toBeInTheDocument());fireEvent.change(screen.getByLabelText('资料批次'),{target:{value:'8'}});
     // Settle the preview's selected-file effects before opening a new preflight.
-    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'预览文件'}));});await screen.findByText('铭牌（转曲）.pdf');
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'预览文件'}));});await screen.findByText('铭牌（转曲）');
     // Settle each preceding step explicitly, so the test switches scope only after
     // the intended desktop operation is pending, independently of DOM polling timers.
     await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'生成压缩包'}));});

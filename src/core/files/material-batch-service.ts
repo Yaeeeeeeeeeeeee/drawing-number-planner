@@ -4,8 +4,8 @@ import { resolveWorkspacePath } from './workspace-paths.js';
 import { PdfManagementRepository } from './pdf-management.js';
 import { createHash } from 'node:crypto';
 import { MaterialBatchRepository } from './material-batch-repository.js';
-import { selectLatestBusinessBatch, codeScopeFromFullCode } from './batch-business-order.js';
-import { listRawProductIds } from '../products/appearance-identity.js';
+import { selectLatestBusinessBatch, businessBatchRank, codeScopeFromFullCode } from './batch-business-order.js';
+import { listRawProductIds, resolveCanonicalProductId } from '../products/appearance-identity.js';
 import { FileError } from './file-errors.js';
 import type { PlannerDatabase } from '../../db/database.js';
 import { resolveCurrentMaterialSet, MaterialBatchOrderAmbiguousError } from '../outbound/current-material-set.js';
@@ -24,6 +24,19 @@ import type {
   MaterialBatchRecognitionStatus,
   MaterialBatchView,
 } from './material-batch-types.js';
+
+import { parseMaterialBatch } from './material-batch-parser.js';
+import { toWorkspacePathKey } from './workspace-paths.js';
+
+interface IndexedBatchFact {
+  id: number;
+  productDirectory: string;
+  productId: number | null;
+  batchPath: string;
+  name: string;
+  sequenceNumber: number | null;
+  businessDate: string | null;
+}
 
 interface OccurrenceRow {
   batch_id: number;
@@ -297,6 +310,57 @@ export class MaterialBatchService {
       materials.get(row.fullCode)?.sourceFiles.push({ ...row, isPresent: row.isPresent === 1 });
     }
     return [...materials.values(), ...unpairedMaterials];
+  }
+
+  getDrawingBatchFacts(origin: 'planned' | 'historical', recordId: number, productId: number | null) {
+    const column = origin === 'planned' ? 'drawing_id' : 'historical_drawing_id';
+    const otherColumn = origin === 'planned' ? 'historical_drawing_id' : 'drawing_id';
+    const rows = this.db.prepare(`select batch.id, batch.product_directory as productDirectory,
+        batch.product_id as productId, batch.relative_path as batchPath,
+        batch.name, batch.sequence_number as sequenceNumber,
+        batch.business_date as businessDate, file.id as pdfIndexId, file.file_name as fileName,
+        file.relative_path as relativePath
+      from pdf_files file join material_batches batch on batch.id=file.material_batch_id
+      where file.${column}=? and file.${otherColumn} is null and file.is_present=1 and batch.is_present=1
+        and batch.recognition_status='recognized' and file.conversion_type='outlined'
+        and file.management_state='included' and file.match_status='matched'
+      order by batch.product_directory, batch.id, file.path_key, file.id`).all(recordId) as Array<
+        IndexedBatchFact & {pdfIndexId:number; fileName:string; relativePath:string}
+      >;
+    const dossiers = new Map<number, Omit<IndexedBatchFact,'productId'|'batchPath'> & {
+      productConflict:boolean; files:Array<{pdfIndexId:number; fileName:string; relativePath:string}>;
+    }>();
+    const knownProduct = productId == null ? null : resolveCanonicalProductId(this.db,productId);
+    for (const row of rows) {
+      const {pdfIndexId,fileName,relativePath,productId:batchProduct,batchPath,...batch} = row;
+      try {
+        const parsed = parseMaterialBatch(toWorkspacePathKey(relativePath));
+        if (!parsed || toWorkspacePathKey(parsed.relativePath) !== toWorkspacePathKey(batchPath)) continue;
+      } catch (error) {
+        if (error instanceof FileError && error.code === 'PATH_OUTSIDE_WORKSPACE') continue;
+        throw error;
+      }
+      let fact = dossiers.get(batch.id);
+      if (!fact) {
+        const productConflict = knownProduct != null && batchProduct != null
+          && knownProduct !== resolveCanonicalProductId(this.db,batchProduct);
+        fact = {...batch,productConflict,files:[]};
+        dossiers.set(batch.id,fact);
+      }
+      fact.files.push({pdfIndexId,fileName,relativePath});
+    }
+    const byDirectory = new Map<string, Array<NonNullable<ReturnType<typeof dossiers.get>>>>();
+    for (const fact of dossiers.values()) {
+      const items = byDirectory.get(fact.productDirectory) ?? [];
+      items.push(fact);
+      byDirectory.set(fact.productDirectory,items);
+    }
+    return [...byDirectory.values()].flatMap(items => {
+      const rank = businessBatchRank(items);
+      const orderUncertain = items.length > 1 && (!rank || new Set(items.map(rank)).size !== items.length);
+      if (rank) items.sort((left,right) => rank(left)-rank(right));
+      return items.map(item => ({...item,orderUncertain}));
+    });
   }
 
   getDrawingUsage(fullCode: string, businessStatus: DrawingStatus): DrawingBatchUsage {

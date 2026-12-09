@@ -137,13 +137,12 @@ it('query details inherit exception summaries and show content rather than disab
   expect(detail.querySelectorAll('.bom-history-project input')).toHaveLength(0);
   expect(detail.querySelectorAll('.bom-history-project textarea')).toHaveLength(0);
 });
-it('locates drawing exceptions at the field without a repeated project footer', async () => {
+it('presents stop warnings at the selected drawing without invalidating the field', async () => {
   await preview('references');
   const record = screen.getByRole('article', { name: 'BOM 项目 1' });
   const drawing = within(record).getByLabelText('第 1 行图号');
-  expect(drawing).toHaveAttribute('aria-invalid', 'true');
+  expect(drawing).not.toHaveAttribute('aria-invalid', 'true');
   const description = drawing.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
-  expect(description).toContain('请选择可用图号替换后再保存');
+  expect(description).toContain('已停用');
   expect(within(record).queryByText('项目 1 · 图号：原引用已作废，请选择可用图号')).not.toBeInTheDocument();
-  expect(screen.getByRole('button',{name:'保存当前 BOM'})).toBeDisabled();
 });

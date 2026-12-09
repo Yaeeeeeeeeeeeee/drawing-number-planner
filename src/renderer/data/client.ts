@@ -44,6 +44,8 @@ export interface ConfirmHistoricalProductCandidateView {
 
 export interface DrawingView {
   versionStatus?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView["state"];
+  judgmentStatus?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView["judgmentStatus"];
+  pendingReason?: string;
   appearanceVersionId?: number | null; appearanceVersionLabel?: string | null; associationEvidence?: string[];
   id: number; origin: 'planned' | 'historical'; sku: string | null; fullCode: string; displayName: string;
   productId: number | null; model: string; productCategory: string; brandName: string;
@@ -64,7 +66,9 @@ export interface DrawingBomUsageView {
   projectItemId: number; projectItemName: string; quantity: number; usesWhiteMaterial: boolean;
 }
 export interface DrawingDetailView extends DrawingView {
+  v3Evidence?: import("../../core/drawings/drawing-types.js").DrawingDetailRecord["v3Evidence"];
   lifecycle?: import("../../core/drawings/drawing-types.js").DrawingLifecycleView;
+  batchFacts?: ReturnType<import("../../core/files/material-batch-service.js").MaterialBatchService["getDrawingBatchFacts"]>;
   firstOccurrenceBatch?:{id:number;name:string}|null;firstBatchAmbiguous?:boolean;
   firstBom?:{id:number;productId:number;versionNumber:number;businessDate:string|null;model:string}|null;
   fileObservation?: import('../../core/files/drawing-file-observation.js').DrawingFileObservation;
@@ -124,8 +128,9 @@ export type BomEntryModeView = 'current' | 'historical';
 export type BomDrawingReferenceView = { origin: 'planned'; drawingId: number }
   | { origin: 'historical'; historicalDrawingId: number };
 export type BomCandidateView = BomDrawingReferenceView & {
+  lifecycleWarning?: string;
   fullCode: string; displayName: string; projectItemId: number; projectItemName: string;
-  status: 'reserved' | 'active' | 'inactive';
+  status: 'reserved' | 'active' | 'inactive' | 'voided';
 };
 export interface DrawingReferenceSummaryView {
   pdfCount: number; bomCount: number; previousDrawingCount: number; successorCount: number;
@@ -151,6 +156,7 @@ export interface BomArchiveCandidateView { linkId: number; assetId: number; mode
 export interface BomQrCodeView { id: number; name: string; purposeDisplayName: string; status: 'active' | 'inactive'; }
 export interface BomQrCandidateView extends BomQrCodeView { status: 'active'; }
 export type BomItemView = BomDrawingReferenceView & {
+  lifecycleWarning?: string;
   bomItemId: number; fullCode: string; displayName: string;
   projectItemId: number; projectItemName: string; status: 'reserved' | 'active' | 'inactive' | 'voided';
   effectiveMaterialBatchId: number | null; effectiveBatchRelativePath: string | null; effectiveBatchName: string | null;
@@ -190,6 +196,7 @@ export interface WorkspaceSettingsView {
   workspaceRoot: string | null; configured: boolean; available: boolean;
 }
 export interface PdfScanSummaryView {
+  lifecycle?: ReturnType<typeof import("../../core/drawings/drawing-lifecycle-scan.js").reconcileDrawingLifecycleScan>;
   total: number; matched: number; pending: number; historicalRegistered: number; unmatched: number;
   conflict: number; source: number; outlined: number; missing: number; scanId: number; currentTotal: number;
   comparison: FileScanComparisonView; scannedAt: string;
@@ -269,6 +276,7 @@ export interface OutboundPackageRequestView {
   productId: number; selectedMaterialBatchId: number; materialType: OutboundMaterialTypeView; packageMode: OutboundPackageModeView;
 }
 export interface OutboundPackagePreviewItemView {
+  lifecycleWarning?: string;
   presenceStatus?: import('../../core/files/pdf-presence.js').PdfPresenceStatus;
   contentSha256?:string|null;sizeBytes?:number|null;defaultSelected?:boolean;source?:string;confirmationReason?:string|null;detail?:string|null;
   conversionType?:'source'|'outlined';appearanceVersionId?:number;
@@ -462,6 +470,7 @@ export interface PlannerApi extends AppearanceApi, BomAppearanceApi, Partial<Dra
   updateWorkspaceSettings(workspaceRoot: string): Promise<WorkspaceSettingsView>;
   scanPdfFiles(): Promise<PdfScanSummaryView>;
   getPdfFilePresence?(id:number):Promise<PdfPresenceView>;
+  confirmEmptyBatch?(scanId:number,batchId:number): Promise<PdfScanSummaryView>;
   getPdfScanStatus?(): Promise<ScanStatusView>;
   getLatestFileScan(): Promise<FileScanRunView | null>;
   getFileScanChanges(id: number): Promise<FileScanChangesView>;
@@ -761,6 +770,7 @@ export const apiClient: PlannerApi = {
   updateWorkspaceSettings: (workspaceRoot) => request('/api/files/settings', json('PUT', { workspaceRoot })),
   scanPdfFiles: () => runLocalTask('workspace_scan', {}),
   getPdfFilePresence:id=>request(`/api/files/${id}/presence`),
+  confirmEmptyBatch: (scanId,batchId) => request('/api/files/scans/confirm-empty',json('POST',{scanId,batchId,confirmed:true})),
   getPdfScanStatus: () => request('/api/files/scans/status'),
   getLatestFileScan: () => request('/api/files/scans/latest'),
   getFileScanChanges: (id) => request(`/api/files/scans/${id}/changes`),

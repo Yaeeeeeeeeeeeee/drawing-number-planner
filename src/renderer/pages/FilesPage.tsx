@@ -1,5 +1,5 @@
 import {SuccessFeedback,useSuccessFeedback} from '../components/SuccessFeedback';
-import { pdfFileName } from '../format/pdf-file-name';
+import { displayFileName } from '../format/pdf-file-name';
 import {groupPdfFiles} from './pdf-list-groups';
 import {scanExecutionLabel, scanExecutionProgress, useOwnedScanProgress, useScanProgress} from './useScanProgress';
 import type { FileScanRunView } from '../../core/files/file-types';
@@ -636,6 +636,20 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
         placeholder="请输入本机资料库目录" onChange={(event) => { setRootInput(event.target.value); setMessage(''); setError(''); }} /></label>
       <button className="secondary-button" type="button" disabled={saving || scanning || !rootInput.trim()} onClick={() => void saveRoot()}>{saving ? '保存中…' : '保存根目录'}</button>
     </section>
+    {currentSummary?.lifecycle && <details><summary>生命周期扫描诊断 · #{currentSummary.scanId}</summary>
+      <p>发现批次 {currentSummary.lifecycle.discovered} · 已识别 {currentSummary.lifecycle.recognized} · 产品归属明确 {currentSummary.lifecycle.productResolved} · 路径已登记 {currentSummary.lifecycle.registered}</p>
+      <p>有效定稿 {currentSummary.lifecycle.outlined} · 外观已确认 {currentSummary.lifecycle.appearanceConfirmed} · 外观待确认 {currentSummary.lifecycle.appearancePending}</p>
+      <p>新增快照 {currentSummary.lifecycle.newSnapshots} · 新增基线 {currentSummary.lifecycle.newBaselines} · 新增时间轴事件 {currentSummary.lifecycle.newEvents}</p>
+      {currentSummary.lifecycle.emptyCandidates?.map(batch => <p key={batch.id}>{batch.path} <button type="button" className="secondary-button" disabled={scanning || !api.confirmEmptyBatch} onClick={async()=>{
+        if (!api.confirmEmptyBatch || !window.confirm(`确认「${batch.path}」已结案且确实为空？重新扫描核实后，系统可停用上一批次的物料。`)) return;
+        try {
+          const result = await api.confirmEmptyBatch(currentSummary.scanId,batch.id);
+          setSummary(result);
+          publishSuccessfulFileScan(api,scanRunFromSummary(result));
+        } catch (reason) { setError(reason instanceof Error ? reason.message : '空批次确认失败'); }
+      }}>确认空批次已结案</button></p>)}
+      {Object.entries(currentSummary.lifecycle.reasons).map(([reason,count])=><p key={reason}>{reason} · {count}</p>)}
+    </details>}
     {currentScan && <>
       <section className="scan-summary" aria-label="当前资料库状态"><strong>{scanIncomplete?'上次完成扫描统计':productScan?'产品范围索引统计':'当前索引统计'}</strong><span>{currentScan.currentTotal} {productScan?'个所选产品范围 PDF 索引':mock ? '个索引文件（PDF / 二维码）' : '个本次扫描 PDF 索引'}</span><span className="files-stat-scope">{scanScopeLabel(currentScan.scope)}</span>
         {currentSummary&&<>
@@ -653,7 +667,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
         <p className="files-stat-scope">{scanScopeLabel((scanChanges.scan as FileScanRunView).scope??currentScan.scope,'变化范围')}</p>
         {([['新增', scanChanges.changes.added], ['删除/缺失', scanChanges.changes.missing], ['变化', scanChanges.changes.changed]] as const)
           .map(([label, items]) => <div className="scan-change-group" key={label}><strong>{label}</strong>
-            {items.length ? <ul>{items.map((item) => <li key={`${label}-${item.id}`}><span>{item.indexKind === 'qr' ? '二维码' : 'PDF'} · {pdfFileName(item.fileName)}</span><small className="mono">{item.relativePath}{item.previousRelativePath ? ` ← ${item.previousRelativePath}` : ''}</small></li>)}</ul>
+            {items.length ? <ul>{items.map((item) => <li key={`${label}-${item.id}`}><span>{item.indexKind === 'qr' ? '二维码' : 'PDF'} · {displayFileName(item.fileName)}</span><small className="mono">{item.relativePath}{item.previousRelativePath ? ` ← ${item.previousRelativePath}` : ''}</small></li>)}</ul>
               : <p className="muted-text">无</p>}</div>)}
       </section>}
     </>}
@@ -696,7 +710,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
         {filterPanel}
       </>:<>
         <ul className="pdf-selected-list">{selectedFiles.map(file=><li key={file.id}>
-          <FileText size={17}/><span title={file.relativePath}><strong>{pdfFileName(file.fileName)}</strong></span>
+          <FileText size={17}/><span title={file.relativePath}><strong>{displayFileName(file.fileName)}</strong></span>
           <button className="files-tool-icon secondary-button" aria-label={`取消选择 ${file.fileName}`} title="取消选择此文件" disabled={managementBusy} onClick={()=>toggleSelection(file.id)}><X size={16}/></button>
         </li>)}</ul>
       </>}
@@ -773,7 +787,7 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
     {(files.length > 0 || loading) &&
       <DataTable key={tableId} tableId={tableId} showLayoutTools={false} virtualize virtualKey={queryKey('pdf:scope',{cacheScope,values:latestSearch.current.values,scope:latestSearch.current.scope})} onEndReached={() => {if(loading)return false;void loadMore();return true;}} items={listRows} onRowClick={item=>toggleDetail(item.id)} onRowDoubleClick={item=>openPreview(item)} selectedRowId={expandedPathId??undefined}
         renderExpandedRow={item => expandedPathId === item.id
-        ? <div id={`file-path-${item.id}`}><p><strong>文件详情：</strong>{pdfFileName(item.fileName)} · 图号：{item.fullCode??'未关联'} · 产品：{item.model??'未关联'} · 批次：{item.materialBatchName??'未归入批次'}</p><div className="files-path-row">
+        ? <div id={`file-path-${item.id}`}><p><strong>文件详情：</strong>{displayFileName(item.fileName)} · 图号：{item.fullCode??'未关联'} · 产品：{item.model??'未关联'} · 批次：{item.materialBatchName??'未归入批次'}</p><div className="files-path-row">
           <span className="files-path-full">{item.relativePath}</span>
 
         </div>{pathCopyFailed && <p role="status">复制不可用，请选中完整路径复制</p>}{api.getPdfFilePresence&&<div className="files-live-presence">
@@ -785,10 +799,10 @@ function FilesWorkspace({ api, mock, initialTarget, active }: { api: PlannerApi 
           aria-label={`选择 ${item.fileName}`} checked={selectedIds.includes(item.id)} disabled={cleaning || (!api.previewPdfManagement && !classificationAvailable && item.isPresent)}
           onChange={() => toggleSelection(item.id)} /> },
         { key: 'name', label: '文件名', fill: true, width: 250, minWidth: 150, align: 'left', render: (item) => <div className="files-name-row" data-table-no-clamp>
-          <button id={`file-path-toggle-${item.id}`} type="button" className="text-button file-primary files-name-clamp" title={pdfFileName(item.fileName)}
+          <button id={`file-path-toggle-${item.id}`} type="button" className="text-button file-primary files-name-clamp" title={displayFileName(item.fileName)}
             aria-label={`查看 ${item.fileName} 的完整相对路径`} aria-expanded={expandedPathId === item.id} aria-controls={`file-path-${item.id}`}
             onClick={() => toggleDetail(item.id)}
-            onDoubleClick={event => {event.stopPropagation(); openPreview(item);}}>{pdfFileName(item.fileName)}</button>
+            onDoubleClick={event => {event.stopPropagation(); openPreview(item);}}>{displayFileName(item.fileName)}</button>
           <small className="files-file-subtitle" title={item.displayName || item.relativePath}>{item.displayName || item.relativePath}</small>
         </div> },
         { key: 'batch', label: '资料批次', width: 150, minWidth: 110, align:'center', render: (item) => isSourcePdfPath(item.relativePath) ? <span className="files-source-label">未转曲源文件</span> : <span title={`${item.materialBatchName ?? '未归入批次'} · ID ${item.materialBatchId ?? '—'} · ${batches.find(batch => batch.id === item.materialBatchId)?.relativePath ?? item.relativePath}`} className="files-batch-code">{item.materialBatchName ? (batches.find(batch => batch.id === item.materialBatchId)?.displayName ?? materialBatchLabel(item.materialBatchName)) : '未归入批次'}</span> },

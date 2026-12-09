@@ -241,8 +241,13 @@ export class DrawingRepository {
       || filters.associationState !== undefined || filters.navigationProductCategory !== undefined);
     const total = (this.db.prepare(`${cte} select count(*) as total from drawing_records record${condition.sql}`)
       .get(...condition.values) as { total: number }).total;
+    // Count over the filtered result before pagination so a group never changes rank at a page boundary.
+    const ordering = filters.sort === 'project-volume'
+      ? `count(*) over (partition by record.main_category_code, record.project_item_code) desc,
+         record.main_category_code, record.project_item_code, record.full_code desc, record.id desc`
+      : 'record.created_at desc, record.id desc';
     const rows = this.db.prepare(`${cte} select * from drawing_records record${condition.sql}
-      order by record.created_at desc, record.id desc limit ? offset ?`)
+      order by ${ordering} limit ? offset ?`)
       .all(...condition.values, pageSize, (page - 1) * pageSize) as DrawingRow[];
     return { items: rows.map(row=>this.enrich(mapRow(row))), total };
   }

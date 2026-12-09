@@ -119,7 +119,7 @@ test('new reservations display as pending across app reopen and change only on e
     const assertPending = async (view: Page) => {
       const badge = panel(view).locator('.drawing-business-badge');
       await expect(badge).toHaveText('待启动');
-      await expect(badge).toHaveCSS('background-color', 'rgb(246, 239, 221)');
+      await expect(badge).toHaveCSS('color', 'rgb(119, 86, 0)');
       await expect(panel(view).getByRole('combobox', { name: '图号业务状态' })).toHaveValue('reserved');
     };
     await page.getByRole('button', { name: '查看 T40 图号库' }).click();
@@ -128,7 +128,7 @@ test('new reservations display as pending across app reopen and change only on e
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: baselineDrawing.fullCode, exact: true }).click();
     await expect(panel(page).getByRole('heading', { name: '03 批次使用记录' })).toBeVisible();
-    await expect(panel(page).getByText('01.20261101', { exact: true })).toBeVisible();
+    await expect(panel(page).getByText('01.20261101', { exact: true }).first()).toBeVisible();
     await page.screenshot({ path: join(output, 'drawing-lifecycle-baseline.png') });
 
     await page.reload();
@@ -147,9 +147,11 @@ test('new reservations display as pending across app reopen and change only on e
     try {
       await reopened.goto(connection.url);
       await navigate(reopened, '图号库');
+      await expect(reopened.locator('.drawing-list-heading')).toContainText('4 个图号');
       const filter = reopened.getByRole('combobox', {name:'状态',exact:true});
       const apply = async (status: string, count: number) => {
         await filter.selectOption(status);
+        await expect(filter).toHaveValue(status);
         await reopened.getByRole('button', { name: '查询', exact: true }).click();
         await expect(reopened.locator('.drawing-list-heading')).toContainText(`${count} 个图号`);
         const query = status ? '?status=' + status : '';
@@ -160,13 +162,14 @@ test('new reservations display as pending across app reopen and change only on e
         expect(result.data.total).toBe(count);
         expect(navCount.data.total).toBe(count);
       };
-      await apply('reserved', 2);
+      await apply('reserved', 1);
       await reopened.screenshot({ path: join(output, 'drawing-pending-filter.png') });
-      await apply('active', 1);
+      await apply('active', 2);
+      await expect(reopened.getByRole('button',{name:baselineDrawing.fullCode,...exact})).toBeVisible();
       await expect(reopened.getByRole('button', { name: firstHistory, ...exact })).toBeVisible();
       await apply('inactive', 1);
       await expect(reopened.getByRole('button', { name: stoppedHistory, ...exact })).toBeVisible();
-      await apply('reserved', 2);
+      await apply('reserved', 1);
       await openRow(reopened).click();
       await assertPending(reopened);
       expect(formal()).toEqual(reserved);
@@ -183,13 +186,15 @@ test('new reservations display as pending across app reopen and change only on e
       const select = panel(reopened).getByRole('combobox', { name: '图号业务状态' });
       const badge = panel(reopened).locator('.drawing-business-badge');
       await select.selectOption('active');
+      await panel(reopened).getByRole('button',{name:'保存',exact:true}).click();
       await expect(badge).toHaveText('已启用');
-      await expect(badge).toHaveCSS('background-color', 'rgb(230, 242, 234)');
-      await expect(reopened.locator('.drawing-list-heading')).toContainText('1 个图号');
+      await expect(badge).toHaveCSS('color', 'rgb(23, 100, 58)');
+      await expect(reopened.locator('.drawing-list-heading')).toContainText('0 个图号');
       await reopened.screenshot({ path: join(output, 'drawing-active-detail.png') });
       const active = formal();
       expect(active).toEqual({ ...reserved, status: 'active' });
       await select.selectOption('inactive');
+      await panel(reopened).getByRole('button',{name:'保存',exact:true}).click();
       await expect(badge).toHaveText('已停用');
       const stopped = formal();
       expect(stopped).toEqual({ ...reserved, status: 'voided' });
@@ -212,7 +217,7 @@ test('new reservations display as pending across app reopen and change only on e
       const schemaVersion = db.prepare('select max(version) from schema_migrations').pluck().get();
       expect(integrity).toBe('ok');
       expect(foreignKeys).toEqual([]);
-      expect(schemaVersion).toBe(28);
+      expect(schemaVersion).toBe(30);
       writeFileSync(join(output, 'drawing-status-evidence.json'), JSON.stringify({
         schemaVersion, integrity, foreignKeys, reserved, active, stopped, rejectedDuplicate: duplicate.data.error,
         before, after: identityRows(), protectedTables: Object.keys(initialProtected), protectedRowsUnchanged: true,
@@ -228,7 +233,8 @@ test('new reservations display as pending across app reopen and change only on e
         await reopened.getByRole('button', { name: code, exact: true }).click();
         await expect(panel(reopened).locator('.drawing-version-badge')).toHaveText(state);
         if (event) await expect(panel(reopened).getByText(event, { exact: false }).first()).toBeVisible();
-        await panel(reopened).getByRole('heading', { name:'03 批次使用记录' }).scrollIntoViewIfNeeded();
+        const timeline = panel(reopened).getByRole('heading', { name:'03 批次使用记录' }).locator('..');
+        await timeline.scrollIntoViewIfNeeded();
         await reopened.screenshot({ path: join(output,screenshot) });
       }
       addBatch('02.20261102', replacement.fullCode);
@@ -237,14 +243,32 @@ test('new reservations display as pending across app reopen and change only on e
       addBatch('03.20261103', baselineDrawing.fullCode);
       await scanner.scan();
       await capture(baselineDrawing.fullCode, '当前使用', 'lifecycle-reused.png', '重新投入使用');
+      const timeline = panel(reopened).getByRole('list', { name: '批次生命周期' });
+      const events = timeline.getByRole('listitem');
+      await expect(events).toHaveCount(3);
+      await expect(events.nth(2)).toContainText('01.20261101');
+      await expect(events.nth(2)).toHaveAttribute('data-tone', 'history');
+      await expect(events.nth(1)).toContainText(replacement.fullCode);
+      await expect(events.nth(1)).toHaveAttribute('data-tone', 'replaced');
+      await expect(events.nth(0)).toContainText('03.20261103');
+      await expect(events.nth(0)).toHaveAttribute('data-tone', 'current');
+      for (const date of ['2026-11-01', '2026-11-02', '2026-11-03']) {
+        await expect(timeline.locator(`time[datetime="${date}"]`)).toHaveCount(1);
+      }
+      await panel(reopened).getByRole('button', { name: '关闭图号详情' }).click();
+      await expect(reopened.getByRole('columnheader', { name:'版本状态' })).toBeVisible();
+      await reopened.screenshot({ path:join(output,'lifecycle-list.png') });
       await capture(replacement.fullCode, '已被替代', 'lifecycle-chain.png', baselineDrawing.fullCode);
       addBatch('04.20261104');
-      await scanner.scan();
+      const empty = await scanner.scan();
+      expect(empty.lifecycle!.emptyCandidates).toHaveLength(1);
+      expect(db.prepare('select status from drawing_numbers where id=?').pluck().get(baselineDrawing.id)).toBe('active');
+      await scanner.confirmEmptyBatch(empty.scanId,empty.lifecycle!.emptyCandidates[0].id);
       await capture(baselineDrawing.fullCode, '已取消使用', 'lifecycle-cancelled.png');
       addBatch('05.20261105', '未知图号');
       await scanner.scan();
       await reopened.setViewportSize({ width: 900, height: 760 });
-      await capture(baselineDrawing.fullCode, '待确认', 'lifecycle-pending-narrow.png', '批次快照异常');
+      await capture(baselineDrawing.fullCode, '—', 'lifecycle-pending-narrow.png', '最新批次存在无法确认的定稿文件');
     } finally { await reopened.close(); }
   } finally {
     await controller.stop();

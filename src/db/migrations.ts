@@ -1,3 +1,5 @@
+import { migrateLifecycleRevisions } from './schema-v30-lifecycle-revisions.js';
+import { lifecycleTraversalSchema } from './schema-v29-lifecycle-traversal.js';
 import { drawingLifecycleSchema } from "./schema-v28-drawing-lifecycle.js";
 import { createHash } from 'node:crypto';
 import type { PlannerDatabase } from './database.js';
@@ -789,7 +791,7 @@ export function applyAppearanceVersionSchema(database: PlannerDatabase): void {
   database.pragma('defer_foreign_keys = OFF');
 }
 
-export const CURRENT_SCHEMA_VERSION = 28;
+export const CURRENT_SCHEMA_VERSION = 30;
 
 /** Bound preservation checks by one row, including BLOBs in large existing databases. */
 function tableContentDigest(database: PlannerDatabase, table: string): string {
@@ -1098,6 +1100,16 @@ export function migrateDatabase(database: PlannerDatabase, safety: MigrationSafe
       database.exec(drawingLifecycleSchema);
       if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('图号生命周期迁移引用校验失败');
       database.prepare('insert into schema_migrations values(28, ?)').run(new Date().toISOString());
+    }
+    if (from < 29) {
+      database.exec(lifecycleTraversalSchema);
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('扫描证据迁移引用校验失败');
+      database.prepare('insert into schema_migrations values(29, ?)').run(new Date().toISOString());
+    }
+    if (from < 30) {
+      migrateLifecycleRevisions(database);
+      if ((database.pragma('foreign_key_check') as unknown[]).length) throw new Error('生命周期修订迁移引用校验失败');
+      database.prepare('insert into schema_migrations values(30, ?)').run(new Date().toISOString());
     }
   })();
   } finally { database.pragma(`foreign_keys = ${foreignKeys ? 'ON' : 'OFF'}`); }

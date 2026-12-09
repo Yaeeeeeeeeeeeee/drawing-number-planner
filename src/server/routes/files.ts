@@ -88,6 +88,20 @@ export function registerFileRoutes(app: FastifyInstance, service: FileService, t
     catch (error) { return sendFileError(reply, error); }
   });
 
+  app.post('/api/files/scans/confirm-empty', async (request,reply) => {
+    const input = z.object({scanId:z.number().int().positive(),batchId:z.number().int().positive(),confirmed:z.literal(true)}).strict().safeParse(request.body);
+    if (!input.success) return reply.code(400).send({error:{code:'INVALID_REQUEST',message:'需要明确确认空批次结案'}});
+    try { return await service.confirmEmptyBatch(input.data.scanId,input.data.batchId); }
+    catch (error) { return sendFileError(reply,error); }
+  });
+
+  app.post('/api/files/scans/revoke-empty', async (request,reply) => {
+    const input = z.object({scanId:z.number().int().positive(),batchId:z.number().int().positive(),confirmed:z.literal(true)}).strict().safeParse(request.body);
+    if (!input.success) return reply.code(400).send({error:{code:'INVALID_REQUEST',message:'需要明确确认撤销空批次结案'}});
+    try { return service.revokeEmptyBatchConfirmation(input.data.scanId,input.data.batchId); }
+    catch (error) { return sendFileError(reply,error); }
+  });
+
   const managementSchema = cleanupSchema.extend({ action: z.enum(['clear', 'ignore', 'restore']) });
   app.post('/api/files/management/preview', async (request, reply) => {
     const input = managementSchema.safeParse(request.body);

@@ -1,3 +1,4 @@
+import { drawingLifecycleWarning } from '../drawings/drawing-lifecycle-warning.js';
 import { parseDrawingCode } from '../drawings/drawing-code.js';
 import { verifyOutboundZip } from './verify-outbound-zip.js';
 import { OutboundBatchWorkflow } from './outbound-batch-workflow.js';
@@ -159,7 +160,8 @@ export class OutboundPackageService {
     if(new Set(selected.map(item=>item.fileName?.toLocaleLowerCase('en-US'))).size!==selected.length)blockingErrors.push({code:'ARCHIVE_NAME_CONFLICT',message:'ZIP 内存在同名文件，请调整最终选择'});
     const paths=selected.flatMap(item=>item.pdfFileId!==null&&preview.liveFiles.has(item.pdfFileId)?[preview.liveFiles.get(item.pdfFileId)!.absolutePath]:[]);
     if(new Set(paths.map(path=>process.platform==='win32'?path.toLowerCase():path)).size!==paths.length)blockingErrors.push({code:'DUPLICATE_ACTUAL_PATH',message:'所选文件索引指向同一实际文件'});
-    const warnings=[...(preview.warnings??[])];
+    const warnings=[...(preview.warnings??[]), ...selected.flatMap(item=>item.lifecycleWarning ?
+      [(item.fullCode ?? item.fileName)+' '+item.lifecycleWarning] : [])];
     for (const item of selected) if ((item.sizeBytes ?? 0) > OUTBOUND_ZIP_LIMIT_BYTES) warnings.push(`${item.fileName} 超过 50MB，需独立传输，不纳入 ZIP`);
     const skipped=preview.items.filter(item=>!item.selectable&&(item.pdfFileId===null||!ids.has(item.pdfFileId)));
     if(skipped.length)warnings.push(`${skipped.length} 个未选项目存在缺失或待确认事项，请核对是否遗漏`);
@@ -485,7 +487,14 @@ export class OutboundPackageService {
         bomVersionId: version?.id ?? input.bomSelections?.[String(project.id)],
       }) : undefined;
       if ((version && bomContext?.status !== 'matched') || bomContext?.status === 'ambiguous' || (project && input.bomSelections?.[String(project.id)] && bomContext?.status !== 'matched')) selectable = false;
-      return { bomContext, slotKey: selection.slotKey, fullCode: selection.fullCode, projectItemId: project?.id ?? null,
+      const drawingOrigin = indexed?.drawingId!=null ? 'planned' : 'historical';
+      const drawingId = indexed?.drawingId ?? indexed?.historicalDrawingId;
+      const drawing = drawingId==null ? undefined : this.db.prepare(
+        `select status from ${drawingOrigin==='planned'?'drawing_numbers':'historical_drawing_numbers'} where id=? and deleted_at is null`,
+      ).get(drawingId) as {status:string}|undefined;
+      if (drawingId!=null && !drawing) selectable=false;
+      const warning = drawing && drawingId!=null ? drawingLifecycleWarning(this.db,drawingOrigin,drawingId,drawing.status) : null;
+      return { ...(warning ? {lifecycleWarning:warning} : {}), bomContext, slotKey: selection.slotKey, fullCode: selection.fullCode, projectItemId: project?.id ?? null,
         projectItemName: project?.name ?? '项目待确认', pdfFileId: indexed?.id ?? null,
         fileName: indexed?.fileName ?? selection.fileName, relativePath: indexed?.relativePath ?? selection.relativePath,
         sourceBatchId: selection.sourceBatchId, sourceBatchName: selection.sourceBatchName,

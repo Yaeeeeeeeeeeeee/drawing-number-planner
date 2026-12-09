@@ -29,15 +29,22 @@ describe('drawing library origin column', () => {
     }
     const table = await screen.findByRole('table');
     const headers = () => within(table).getAllByRole('columnheader').map(header => header.getAttribute('aria-label'));
-    expect(headers()).not.toContain('来源');
+    expect(headers()).toContain('来源');
     expect(headers().includes('关联产品')).toBe(scope !== 'product');
     expect(screen.getByRole('heading', { name: '产品与分类' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('搜索图号/部件名')).toBeVisible();
     expect(screen.queryByRole('button', { name: '恢复默认表格布局' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('列设置'));
     expect(screen.getByRole('button', { name: '恢复默认表格布局' })).toBeVisible();
+    const visibleAtDefault = headers();
+    for (const label of visibleAtDefault) {
+      fireEvent.click(screen.getByRole('checkbox', { name: `显示${label}列` }));
+      expect(headers()).not.toContain(label);
+      fireEvent.click(screen.getByRole('checkbox', { name: `显示${label}列` }));
+    }
     fireEvent.click(screen.getByRole('checkbox', { name: '显示来源列' }));
-    expect(headers()).toContain('来源');
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认表格布局' }));
+    expect(headers()).toEqual(visibleAtDefault);
     for (const [index, record] of rows.entries()) {
       const cells = within(within(table).getAllByRole('row')[index + 1]).getAllByRole('cell');
       expect(cells).toHaveLength(headers().length);
@@ -53,8 +60,8 @@ it('shows dictionary color independently of recorded version and keeps unknown c
   const rows = [{id:1,fullCode:'02.0209.010.0501002',origin:'planned',status:'active',appearanceVersionLabel:'旧外观',version:'R2',colorName:'白色'}, {id:2,fullCode:'UNVERSIONED',origin:'historical',status:'active'}];
   render(<DrawingLibraryPage api={{searchDrawings:vi.fn().mockResolvedValue({items:rows,total:2}),listDictionaries:vi.fn().mockResolvedValue([])} as never} />);
   const table=await screen.findByRole('table');
-  expect(within(within(table).getAllByRole('row')[1]).getAllByRole('cell')[4]).toHaveTextContent('白色');
-  expect(within(within(table).getAllByRole('row')[2]).getAllByRole('cell')[4]).toHaveTextContent('未识别');
+  expect(within(within(table).getAllByRole('row')[1]).getAllByRole('cell')[5]).toHaveTextContent('白色');
+  expect(within(within(table).getAllByRole('row')[2]).getAllByRole('cell')[5]).toHaveTextContent('未识别');
 });
 
 it('selects the eligible loaded records from the header and reveals the batch action', async () => {

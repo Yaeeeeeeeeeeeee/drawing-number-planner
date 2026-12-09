@@ -124,7 +124,7 @@ describe('DrawingLibraryPage', () => {
     render(<DrawingLibraryPage api={new Proxy({}, { get: () => realCall }) as never} />);
     fireEvent.click(await screen.findByRole('button', { name: '02.0209.010.0501001' }));
     const detail = await screen.findByRole('complementary', { name: '图号详情' });
-    expect(within(detail.querySelector('.drawing-detail-attributes')!).getAllByRole('term').map((term) => term.textContent)).toEqual(['SKU', '型号', '品牌', '产品类别', '主类别', '项目明细']);
+    expect(within(detail.querySelector('.drawing-detail-attributes')!).getAllByRole('term').map((term) => term.textContent)).toEqual(['SKU', '型号', '品牌', '产品类别', '主类别', '项目明细', '来源', '名称']);
     expect(within(detail).getByRole('combobox',{name:'图号业务状态'})).toBeVisible();
     expect(within(detail).getByRole('button', { name: '改变产品所属' })).toBeDisabled();
     expect(within(detail).queryByRole('region', { name: '文件维护 / 索引维护' })).not.toBeInTheDocument();
@@ -193,8 +193,8 @@ describe('DrawingLibraryPage', () => {
     const panel = await screen.findByRole('complementary', {name: '图号详情'});
     expect(within(panel).queryByLabelText('当前文件所属资料目录')).toBeNull();
     expect(within(panel).queryByLabelText('查看资料批次')).toBeNull();
-    expect(within(panel).getByText('A.pdf')).toBeVisible();
-    expect(within(panel).getByText('B.pdf')).toBeVisible();
+    expect(within(panel).getByText('A')).toBeVisible();
+    expect(within(panel).getByText('B')).toBeVisible();
     expect(within(panel).getAllByText('当前批次')).toHaveLength(2);
   });
   it('retains each directory business state without promoting a historical file', async () => {
@@ -211,8 +211,8 @@ describe('DrawingLibraryPage', () => {
     render(<DrawingLibraryPage api={api as never} />);
     fireEvent.click(await screen.findByText(row.fullCode));
     const panel = await screen.findByRole('complementary', {name: '图号详情'});
-    expect(within(panel).getByText('own-old.pdf').closest('li')).toHaveAttribute('data-usage-state','historical');
-    expect(within(panel).getByText('other-current.pdf').closest('li')).toHaveAttribute('data-usage-state','current');
+    expect(within(panel).getByText('own-old').closest('li')).toHaveAttribute('data-usage-state','historical');
+    expect(within(panel).getByText('other-current').closest('li')).toHaveAttribute('data-usage-state','current');
     expect(within(panel).queryByLabelText('查看资料批次')).toBeNull();
   });
   it.each([true, false])('shows current and historical batches together and preserves unavailable current state (present=%s)', async (isPresent) => {
@@ -230,10 +230,10 @@ describe('DrawingLibraryPage', () => {
     render(<DrawingLibraryPage api={api as never} />);
     fireEvent.click(await screen.findByText(row.fullCode));
     const panel = await screen.findByRole('complementary', {name: '图号详情'});
-    expect(within(panel).getByText('old.pdf')).toBeVisible();
+    expect(within(panel).getByText('old')).toBeVisible();
     expect(within(panel).getByText('历史批次')).toBeVisible();
     expect(within(panel).getByText('当前批次')).toBeVisible();
-    if(isPresent)expect(within(panel).getByText('current.pdf')).toBeVisible();
+    if(isPresent)expect(within(panel).getByText('current')).toBeVisible();
     else {
       expect(within(panel).getByText('文件状态尚未核验')).toBeVisible();
       expect(within(panel).queryByRole('button',{name:'打开转曲后文件 current.pdf 的位置'})).toBeNull();
@@ -378,7 +378,7 @@ describe('DrawingLibraryPage', () => {
     render(<DrawingLibraryPage api={api as never} />);
 
     expect(await screen.findByText('字典待映射')).toBeVisible();
-    expect(screen.queryByRole('columnheader',{name:'来源'})).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader',{name:'来源'})).toBeVisible();
   });
 
   it('separates business status, file completeness, and current BOM usage in planned maintenance detail', async () => {
@@ -399,10 +399,10 @@ describe('DrawingLibraryPage', () => {
 
     const panel = await screen.findByRole('complementary', { name: '图号详情' });
     expect(within(panel).getByRole('combobox',{name:'图号业务状态'})).toHaveValue('reserved');
-    expect(within(panel).getByText('source.pdf')).toBeVisible();
+    expect(within(panel).getByText('source')).toBeVisible();
     expect(within(panel).getByText('存在')).toBeVisible();
     expect(within(panel).getByText('未找到对应文件索引，尚未核验磁盘')).toBeVisible();
-    expect(panel).not.toHaveTextContent('SKU/source.pdf');
+    expect(panel).not.toHaveTextContent('SKU/source');
     expect(panel).toHaveTextContent('首次 BOM');
     expect(panel).toHaveTextContent('未进入 BOM');
     expect(panel).not.toHaveTextContent('BOM v2');
@@ -424,13 +424,13 @@ describe('DrawingLibraryPage', () => {
     render(<DrawingLibraryPage api={api as never} />);
     fireEvent.click(await screen.findByText(reserved.fullCode));
     fireEvent.click(await screen.findByRole('button', { name: '改变产品所属' }));
-    fireEvent.change(await screen.findByRole('combobox',{name:'图号业务状态'}),{target:{value:'active'}});
+    fireEvent.change(await screen.findByRole('combobox',{name:'图号业务状态'}),{target:{value:'active'}});fireEvent.click(screen.getByRole('button',{name:/^保存$/}));
 
     await waitFor(() => expect(api.activateDrawing).toHaveBeenCalledWith(10));
     expect(confirm).toHaveBeenCalledWith('确认将该图号变更为正式使用？此操作会记录业务状态。');
     expect(api.getDrawing).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('combobox',{name:'图号业务状态'})).toHaveValue('active');
-    fireEvent.change(screen.getByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});
+    fireEvent.change(screen.getByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});fireEvent.click(screen.getByRole('button',{name:/^保存$/}));
     await waitFor(() => expect(api.voidDrawing).toHaveBeenCalledWith(10));
     expect(confirm).toHaveBeenLastCalledWith('确认停用该图号？停用期间号码继续占用，可恢复使用。');
     expect(api.getDrawing).toHaveBeenCalledTimes(3);
@@ -555,7 +555,7 @@ describe('DrawingLibraryPage', () => {
     render(<DrawingLibraryPage api={api as never} />);
     fireEvent.click(await screen.findByText(historical.fullCode));
     fireEvent.click(await screen.findByRole('button', { name: '改变产品所属' }));
-    fireEvent.change(await screen.findByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});
+    fireEvent.change(await screen.findByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});fireEvent.click(screen.getByRole('button',{name:/^保存$/}));
 
     await waitFor(() => expect(api.deactivateHistoricalDrawing).toHaveBeenCalledWith(-4));
     expect(confirm).toHaveBeenCalledWith('确认停用该历史图号？停用不释放号码，也不会改变文件完整性。');
@@ -657,8 +657,8 @@ it('shows all batch files even when the list was opened in a historical batch co
   fireEvent.click(await screen.findByRole('button',{name:'CODE'}));
   const panel=await screen.findByRole('complementary',{name:'图号详情'});
   expect(within(panel).queryByLabelText('查看资料批次')).toBeNull();
-  expect(within(panel).getByText('old.pdf')).toBeVisible();
-  expect(within(panel).getByText('current.pdf')).toBeVisible();
+  expect(within(panel).getByText('old')).toBeVisible();
+  expect(within(panel).getByText('current')).toBeVisible();
 });
 
 it('reports partial association saves and retries failed associations while guarding busy Escape', async () => {
@@ -719,11 +719,11 @@ it('does not hide concrete file facts when the selected product context changes'
   fireEvent.click(await screen.findByRole('button',{name:'展开产品 ModelB'}));
   fireEvent.click(screen.getByRole('button',{name:'产品 ModelB'}));
   fireEvent.click(await screen.findByRole('button',{name:'CODE'}));
-  expect(await screen.findByText('outlined-B.pdf')).toBeVisible();
-  expect(screen.getByText('source-A.pdf')).toBeVisible();
-  expect(screen.getByText('unbatched-A.pdf')).toBeVisible();
+  expect(await screen.findByText('outlined-B')).toBeVisible();
+  expect(screen.getByText('source-A')).toBeVisible();
+  expect(screen.getByText('unbatched-A')).toBeVisible();
   expect(screen.queryByLabelText('查看资料批次')).toBeNull();
-  expect(screen.getByText('source-A.pdf').closest('li')).toHaveAttribute('data-usage-state','current');
+  expect(screen.getByText('source-A').closest('li')).toHaveAttribute('data-usage-state','current');
 
 });
 
@@ -767,7 +767,7 @@ it.each(['planned','historical'] as const)('refreshes filtered records and navig
   const scrollRegion=screen.getByRole('table').parentElement!; scrollRegion.scrollTop=120;
   fireEvent.click(await screen.findByRole('button',{name:'STATUS-CODE'}));
   fireEvent.click(await screen.findByRole('button',{name:'改变产品所属'}));
-  fireEvent.change(await screen.findByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});
+  fireEvent.change(await screen.findByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});fireEvent.click(screen.getByRole('button',{name:/^保存$/}));
   await waitFor(()=>expect(within(screen.getByRole('button',{name:'全部图号'})).getByLabelText('1 个图号')).toBeVisible());
   expect(api.searchDrawings).toHaveBeenLastCalledWith(expect.objectContaining({page:1,status:'active',navigationProductCategory:'冰柜',keyword:''}));
   expect(within(screen.getByRole('table')).queryByRole('button',{name:'STATUS-CODE'})).not.toBeInTheDocument();
@@ -805,7 +805,7 @@ it('refreshes counts after a successful status mutation even when the detail rel
   render(<DrawingLibraryPage api={api as never}/>);
   fireEvent.click(await screen.findByRole('button',{name:row.fullCode}));
   fireEvent.click(await screen.findByRole('button',{name:'改变产品所属'}));
-  fireEvent.change(screen.getByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});
+  fireEvent.change(screen.getByRole('combobox',{name:'图号业务状态'}),{target:{value:'inactive'}});fireEvent.click(screen.getByRole('button',{name:/^保存$/}));
   await waitFor(()=>expect(within(screen.getByRole('button',{name:'全部图号'})).getByLabelText('0 个图号')).toBeVisible());
   expect(screen.getByRole('alert')).toHaveTextContent('详情刷新失败');
 });
@@ -816,7 +816,7 @@ it('retains the table and draft while reactivating the applied query without pag
  const rendered=render(<DrawingLibraryPage api={api as never}/>);
  await screen.findByRole('button',{name:'STABLE-CODE'});const table=screen.getByRole('table');
  const headers=within(table).getAllByRole('columnheader');
- expect(headers).toHaveLength(8);
+ expect(headers).toHaveLength(10);
  const business=within(table).getByRole('columnheader',{name:/业务状态/});
  expect(headers[headers.indexOf(business)+1]).toHaveTextContent('版本状态');
  fireEvent.change(screen.getByLabelText('关键词'),{target:{value:'未提交'}});
@@ -883,7 +883,7 @@ it('updates an already-open drawing detail after direct classification',async()=
  fireEvent.click(await screen.findByRole('button',{name:record.fullCode}));
  const panel=await screen.findByRole('complementary',{name:'图号详情'});
  fireEvent.click(screen.getByRole('button',{name:/^自动归类（/}));
- await waitFor(()=>expect(within(panel).getByText('CLASSIFIED-T40')).toBeInTheDocument());
+ await waitFor(()=>expect(panel.querySelector('.detail-name')).toHaveTextContent('CLASSIFIED-T40'));
 });
 
 it.each(['active','inactive'])('shows four compact groups and an actionable release check for historical %s',async status=>{
@@ -893,7 +893,7 @@ it.each(['active','inactive'])('shows four compact groups and an actionable rele
  const panel=await screen.findByRole('complementary',{name:'图号详情'});
  for(const name of ['01 基础信息','02 文件信息','03 批次使用记录','04 BOM关联','05 状态与操作'])expect(within(panel).getByRole('heading',{name})).toBeInTheDocument();
  expect(within(panel).queryByText('关联维护')).not.toBeInTheDocument();expect(within(panel).queryByText('查看路径')).not.toBeInTheDocument();
- expect(within(panel).getByText('very-long-file.pdf')).toHaveAttribute('title','very-long-file.pdf');
+ expect(within(panel).getByText('very-long-file')).toHaveAttribute('title','very-long-file.pdf');
  expect(within(panel).getByText('未找到对应文件索引，尚未核验磁盘')).toBeInTheDocument();
  expect(within(panel).queryByText('出现批次')).toBeNull();expect(within(panel).queryByText('首批大货')).toBeNull();expect(within(panel).getByText('未进入 BOM')).toBeInTheDocument();
  fireEvent.click(within(panel).getByRole('button',{name:'取消占号并删除'}));
@@ -925,7 +925,7 @@ it('keeps a reserved number distinct until the user explicitly marks it in use',
  expect(within(selector).getByRole('option',{name:'待启动'})).toBeDisabled();
  expect(document.querySelectorAll('.drawing-business-badge[data-state="reserved"]')).toHaveLength(2);
  expect(api.activateDrawing).not.toHaveBeenCalled();
- fireEvent.change(selector,{target:{value:'active'}});
+ fireEvent.change(selector,{target:{value:'active'}});fireEvent.click(screen.getByRole('button',{name:/^保存$/}));
  await waitFor(()=>expect(api.activateDrawing).toHaveBeenCalledWith(5));
 });
 
@@ -973,7 +973,7 @@ it('shows all observed batches without scope choices and links only the exact fi
  fireEvent.click(await screen.findByRole('button',{name:'查看 / 管理'}));
  const panel=await screen.findByRole('complementary',{name:'图号详情'});
  expect(within(panel).queryByLabelText('查看资料批次')).toBeNull();expect(within(panel).queryByLabelText('当前文件所属资料目录')).toBeNull();
- expect(within(panel).getByText('new.pdf')).toBeVisible();expect(within(panel).getByText('old.pdf')).toBeVisible();
+ expect(within(panel).getByText('new')).toBeVisible();expect(within(panel).getByText('old')).toBeVisible();
  expect(within(panel).getAllByText('历史批次')).toHaveLength(2);expect(within(panel).queryByText('当前批次')).toBeNull();
  expect(within(panel).getByRole('heading',{name:'04 BOM关联'})).toBeVisible();expect(within(panel).queryByText('出现批次')).toBeNull();
  fireEvent.click(within(panel).getByRole('button',{name:/原始型号.*2026-01-02/}));expect(onNavigateBom).toHaveBeenCalledWith({productId:3,bomVersionId:12});

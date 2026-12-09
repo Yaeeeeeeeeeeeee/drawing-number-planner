@@ -49,6 +49,7 @@ export interface OutboundPackageRequest {
 }
 
 export interface OutboundPackagePreviewItem {
+  lifecycleWarning?: string;
   presenceStatus?: import('../files/pdf-presence.js').PdfPresenceStatus;
   changeVerified?: boolean;
   contentSha256?:string|null;sizeBytes?:number|null;defaultSelected?:boolean;source?:string;confirmationReason?:string|null;detail?:string|null;
