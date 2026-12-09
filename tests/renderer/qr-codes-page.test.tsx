@@ -15,15 +15,15 @@ describe('manual QR page',()=>{
  it('shows first-page equality as advice and never skips confirmation or enables the record',async()=>{
   desktop();const api={...apiFor(),qrManualComparison:vi.fn().mockResolvedValue({status:'ready',selectedPdfBase64:'selected',currentPdfBase64:'current'})};render(<QrCodesPage api={api as never}/>);
   const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');
-  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName);fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
   expect(await within(dialog).findByText('首页像素相同')).toBeVisible();expect(within(dialog).getByText(/仅比较PDF首页；后续页面不参与/)).toBeVisible();expect(api.qrManualCommit).not.toHaveBeenCalled();expect(api.activateQrCode).not.toHaveBeenCalled();expect(within(dialog).getByRole('button',{name:'确认关联'})).toBeEnabled();
  });
  it('discards validation and comparison for metadata changed while the preview is pending',async()=>{
   desktop();const api={...apiFor([]),qrManualComparison:vi.fn()};const preview=await api.qrManualPreview();let finish!:(value:typeof preview)=>void;api.qrManualPreview.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));render(<QrCodesPage api={api as never}/>);
   const sub=await expand();fireEvent.click(within(sub).getAllByRole('button',{name:'关联文件'})[0]);const dialog=screen.getByRole('dialog');
-  fireEvent.change(within(dialog).getByLabelText('手动二维码网址'),{target:{value:'https://qrs.ly/c2hg2h8'}});fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName);fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
+  fireEvent.change(within(dialog).getByLabelText('手动二维码网址'),{target:{value:'https://qrs.ly/c2hg2h8'}});fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
   await waitFor(()=>expect(finish).toBeDefined());fireEvent.change(within(dialog).getByLabelText('手动二维码网址'),{target:{value:'https://qrs.ly/changed'}});await act(async()=>finish(preview));
-  expect(within(dialog).getByRole('button',{name:'确认关联'})).toBeDisabled();expect(api.qrManualComparison).not.toHaveBeenCalled();expect(within(dialog).getByLabelText('手动二维码网址')).toHaveValue('https://qrs.ly/changed');expect(within(dialog).getByText(manual.files[0].fileName)).toBeVisible();
+  expect(within(dialog).getByRole('button',{name:'确认关联'})).toBeDisabled();expect(api.qrManualComparison).not.toHaveBeenCalled();expect(within(dialog).getByLabelText('手动二维码网址')).toHaveValue('https://qrs.ly/changed');expect(within(dialog).getByText(manual.files[0].fileName.replace(/\.pdf$/i, ''))).toBeVisible();
  });
  it('finds unconfigured products through filters and offers only applicable purposes',async()=>{
   const recipe={...purpose,id:3,key:'recipe',englishName:'Recipe',displayName:'菜谱',defaultForAll:true,productCategories:['空气炸锅','冰柜']};
@@ -34,7 +34,7 @@ describe('manual QR page',()=>{
   const sub=await expand();expect(within(sub).queryByText('菜谱')).not.toBeInTheDocument();
   fireEvent.click(within(sub).getAllByRole('button',{name:'关联文件'})[0]);
   const dialog=screen.getByRole('dialog');expect(within(dialog).queryByRole('option',{name:'菜谱'})).not.toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName);fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
   await waitFor(()=>expect(api.qrManualPreview).toHaveBeenCalledWith(expect.objectContaining({productId:product.id,purposeId:purpose.id})));
  });
  it('keeps every independent legacy file action outside a shared two-line clamp',async()=>{
@@ -70,13 +70,13 @@ describe('manual QR page',()=>{
  it('removes independent appearance selection but preserves the legacy record scope during replacement',async()=>{
   desktop();const code={...manual,appearanceVersionId:47},api=apiFor([code]);render(<QrCodesPage api={api as never}/>);const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');
   expect(within(dialog).queryByLabelText('手动二维码外观版本')).not.toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName);fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
   await waitFor(()=>expect(api.qrManualPreview).toHaveBeenCalledWith(expect.objectContaining({qrCodeId:11,appearanceVersionId:47})));
  });
  it('starts a new manual QR at product scope even when a legacy version navigation target exists',async()=>{
   desktop();const api=apiFor([]);render(<QrCodesPage api={api as never} versionTarget={{productId:3,appearanceVersionId:47}}/>);const sub=await expand();fireEvent.click(within(sub).getAllByRole('button',{name:'关联文件'})[0]);const dialog=screen.getByRole('dialog');
   expect(within(dialog).queryByLabelText('手动二维码外观版本')).not.toBeInTheDocument();fireEvent.change(within(dialog).getByLabelText('手动二维码网址'),{target:{value:manual.targetUrl}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName);fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
   await waitFor(()=>expect(api.qrManualPreview).toHaveBeenCalledWith(expect.objectContaining({appearanceVersionId:null,productId:3})));
  });
 
@@ -103,14 +103,14 @@ describe('manual QR page',()=>{
   render(<QrCodesPage api={apiFor([{...manual,targetUrl:'javascript:alert(1)'}]) as never}/>);const sub=await expand();expect(within(sub).queryByRole('link')).not.toBeInTheDocument();expect(within(sub).getAllByText('—')).toHaveLength(3);
  });
  it('cancel after native selection performs no persistence and leaves current record intact',async()=>{
-  const bridge=desktop(),api=apiFor();render(<QrCodesPage api={api as never}/>);const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await waitFor(()=>expect(bridge.qrManualSelectFile).toHaveBeenCalledOnce());expect(await within(dialog).findByText(manual.files[0].fileName)).toBeVisible();fireEvent.click(within(dialog).getByRole('button',{name:'取消'}));expect(api.qrManualCommit).not.toHaveBeenCalled();expect(api.qrManualPreview).not.toHaveBeenCalled();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  const bridge=desktop(),api=apiFor();render(<QrCodesPage api={api as never}/>);const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await waitFor(()=>expect(bridge.qrManualSelectFile).toHaveBeenCalledOnce());expect(await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''))).toBeVisible();fireEvent.click(within(dialog).getByRole('button',{name:'取消'}));expect(api.qrManualCommit).not.toHaveBeenCalled();expect(api.qrManualPreview).not.toHaveBeenCalled();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
  });
  it('requires preview and sends native capability instead of renderer path to commit',async()=>{
-  desktop();const api=apiFor();render(<QrCodesPage api={api as never}/>);const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');expect(within(dialog).getByRole('button',{name:'确认关联'})).toBeDisabled();fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName);fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));await within(dialog).findByText('型号、用途、网址尾码与PDF文件校验通过。');expect(api.qrManualPreview).toHaveBeenCalledWith(expect.objectContaining({token:'picker-token',qrCodeId:11,name:manual.name,targetUrl:manual.targetUrl}));expect(api.qrManualPreview.mock.calls[0][0]).not.toHaveProperty('path');fireEvent.click(within(dialog).getByRole('button',{name:'确认关联'}));await waitFor(()=>expect(api.qrManualCommit).toHaveBeenCalledWith('preview',undefined));
+  desktop();const api=apiFor();render(<QrCodesPage api={api as never}/>);const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');expect(within(dialog).getByRole('button',{name:'确认关联'})).toBeDisabled();fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));await within(dialog).findByText('型号、用途、网址尾码与PDF文件校验通过。');expect(api.qrManualPreview).toHaveBeenCalledWith(expect.objectContaining({token:'picker-token',qrCodeId:11,name:manual.name,targetUrl:manual.targetUrl}));expect(api.qrManualPreview.mock.calls[0][0]).not.toHaveProperty('path');fireEvent.click(within(dialog).getByRole('button',{name:'确认关联'}));await waitFor(()=>expect(api.qrManualCommit).toHaveBeenCalledWith('preview',undefined));
  });
  it('retains selected filename after failed save and requires reasoned explicit exception',async()=>{
   desktop();const api=apiFor();api.qrManualPreview.mockResolvedValue({...await api.qrManualPreview(),issues:['文件尾码与网址不一致']});api.qrManualCommit.mockRejectedValue(new Error('文件在预检后改变'));
-  render(<QrCodesPage api={api as never}/>);const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName);fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));await within(dialog).findByText(/校验不一致/);const confirm=within(dialog).getByRole('button',{name:'确认关联'});expect(confirm).toBeDisabled();fireEvent.change(within(dialog).getByLabelText('例外关联理由'),{target:{value:'已核对历史文件差异'}});fireEvent.click(within(dialog).getByRole('checkbox'));fireEvent.click(confirm);await within(dialog).findByText('文件在预检后改变');expect(within(dialog).getByText(manual.files[0].fileName)).toBeVisible();expect(api.qrManualCommit).toHaveBeenCalledWith('preview',{confirmed:true,reason:'已核对历史文件差异'});
+  render(<QrCodesPage api={api as never}/>);const sub=await expand();fireEvent.click(within(sub).getByRole('button',{name:'更换文件'}));const dialog=screen.getByRole('dialog');fireEvent.click(within(dialog).getByRole('button',{name:'选择本地PDF'}));await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));await within(dialog).findByText(/校验不一致/);const confirm=within(dialog).getByRole('button',{name:'确认关联'});expect(confirm).toBeDisabled();fireEvent.change(within(dialog).getByLabelText('例外关联理由'),{target:{value:'已核对历史文件差异'}});fireEvent.click(within(dialog).getByRole('checkbox'));fireEvent.click(confirm);await within(dialog).findByText('文件在预检后改变');expect(within(dialog).getByText(manual.files[0].fileName.replace(/\.pdf$/i, ''))).toBeVisible();expect(api.qrManualCommit).toHaveBeenCalledWith('preview',{confirmed:true,reason:'已核对历史文件差异'});
  });
  it('retains table header and expanded row while refresh is pending without a pager',async()=>{
   const api=apiFor();render(<QrCodesPage api={api as never}/>);await expand();let resolve!:(value:unknown)=>void;api.listQrCodes.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));const header=screen.getByRole('columnheader',{name:'SKU'}),sub=document.querySelector('.qr-manual-subtable');fireEvent.click(screen.getByRole('button',{name:'筛选'}));expect(screen.getByRole('columnheader',{name:'SKU'})).toBe(header);expect(document.querySelector('.qr-manual-subtable')).toBe(sub);resolve({items:[manual]});await waitFor(()=>expect(screen.getByRole('button',{name:'筛选'})).not.toBeDisabled());expect(screen.queryByLabelText('二维码每页数量')).not.toBeInTheDocument();
@@ -198,7 +198,7 @@ it('opens the correct unconfigured purpose from its parent status and validates 
  expect(within(dialog).getByLabelText('手动二维码用途')).toHaveValue('2');
  const pdf=new File(['pdf'],manual.files[0].fileName,{type:'application/pdf'});
  fireEvent.drop(within(dialog).getByRole('group',{name:'PDF 文件'}),{dataTransfer:{files:[pdf]}});
- await within(dialog).findByText(manual.files[0].fileName);
+ await within(dialog).findByText(manual.files[0].fileName.replace(/\.pdf$/i, ''));
  expect(bridge.registerDroppedQrPdf).toHaveBeenCalledWith(pdf);
  fireEvent.click(within(dialog).getByRole('button',{name:'校验文件'}));
  await waitFor(()=>expect(api.qrManualPreview).toHaveBeenCalledWith(expect.objectContaining({token:'drop-token',purposeId:2})));
