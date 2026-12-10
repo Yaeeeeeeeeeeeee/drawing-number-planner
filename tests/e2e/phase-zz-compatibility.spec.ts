@@ -44,6 +44,10 @@ test('compatibility correction scans history, preserves occupancy, and reports c
   writeFileSync(sourceFile, '%PDF source'); writeFileSync(outlinedFile, '%PDF outlined'); writeFileSync(pendingFile, '%PDF pending');
   const before = [sourceFile, outlinedFile, pendingFile].map((path) => ({ path, size: statSync(path).size, mtime: statSync(path).mtimeMs }));
 
+  const draft = await request.get('/api/planning/drafts/unified');
+  expect(draft.ok()).toBeTruthy();
+  const cleared = await request.delete('/api/planning/drafts/unified', { headers, data: { expectedRevision: (await draft.json()).revision } });
+  expect(cleared.ok()).toBeTruthy();
   await page.goto('/'); await page.getByRole('button', { name: /PDF 文件中心/ }).click();
   await page.getByRole('button', { name: '详细信息', exact: true }).click();
   await page.getByRole('textbox', { name: '资料根目录', exact: true }).fill(workspaceRoot!);

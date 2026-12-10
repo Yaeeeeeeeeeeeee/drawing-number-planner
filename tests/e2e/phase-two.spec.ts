@@ -24,6 +24,10 @@ test('Phase 2 previews and atomically reserves a real batch', async ({ page, req
   expect(productResponse.ok()).toBeTruthy();
   const productId=(await productResponse.json()).id as number;
 
+  const draft = await request.get('/api/planning/drafts/unified');
+  expect(draft.ok()).toBeTruthy();
+  const cleared = await request.delete('/api/planning/drafts/unified', { headers, data: { expectedRevision: (await draft.json()).revision } });
+  expect(cleared.ok()).toBeTruthy();
   await page.goto('/');
   await page.getByRole('button', { name: /图号规划/ }).click();
   await page.getByLabel('产品类别', { exact: true }).selectOption('冰柜');

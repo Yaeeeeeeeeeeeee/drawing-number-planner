@@ -165,6 +165,10 @@
 .planning-selected-products header span,
 .planning-configured-model span { color: var(--ws-muted, #58636c); font-size: 12px; }
 .planning-unified-workbench button.planning-product-card {
+  justify-content: stretch;
+  justify-items: stretch;
+  align-content: start;
+  width: 100%;
   display: grid;
   gap: 9px;
   min-width: 0;

@@ -44,7 +44,12 @@ async function capture(page: Page, name: string, widths: number[]) {
   mkdirSync(evidence,{recursive:true});
   for (const width of widths) {
     await page.setViewportSize({width,height:1000});
-    if(width < 1024) await page.keyboard.press('Escape');
+    if(width < 1024) {
+      await expect(page.locator('.app-shell')).toHaveClass(/navigation-overlay/);
+      const close=page.getByRole('button',{name:'关闭导航',exact:true});
+      if(await close.isVisible())await close.click();
+      await expect(page.locator('.navigation-backdrop')).toHaveCount(0);
+    }
     await expect.poll(()=>page.locator('.planning-check-group .table-wrap').evaluateAll(
       tables=>tables.every(table=>table.scrollWidth <= table.clientWidth + 1))).toBe(true);
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -138,7 +143,8 @@ test('three product cards retain independent projects, diagnosis and aligned che
     await expect(page.getByText('可占用',{exact:true})).toHaveCount(3);
     await expect.poll(()=>drafts.read('unified')?.input.step).toBe(3);
     await page.reload();
-    if(await page.getByRole('button',{name:'关闭导航',exact:true}).isVisible())await page.keyboard.press('Escape');
+    await expect(page.locator('.app-shell')).toHaveClass(/navigation-overlay/);
+    await page.getByRole('button',{name:'关闭导航',exact:true}).click();
     await expect(page.getByRole('button',{name:'检查与确认占号',exact:true})).toHaveAttribute('aria-current','step');
     await expect(page.getByRole('button',{name:'确认占号',exact:true})).toBeDisabled();
     await expect(page.getByText('可占用',{exact:true})).toHaveCount(3);

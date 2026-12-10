@@ -30,7 +30,12 @@ function productRequirements(product:ProductView|undefined,appearanceId:number|u
 
 export function PlanningProducts({draft,products,appearances,disabled,onChange,onSelect}:ProductsProps) {
   const [category,setCategory]=useState('');
-  const visible=products.filter(product=>product.status==='active'&&(!category||product.productCategory===category));
+  const selectedIds=draft.groups.map(group=>group.productId);
+  const candidates=[
+    ...products.filter(product=>product.status==='active'||selectedIds.includes(product.id)),
+    ...selectedIds.filter(id=>!products.some(product=>product.id===id)).map(id=>({id,model:modelName(undefined,id),productCategory:'未分类'})),
+  ];
+  const visible=candidates.filter(product=>!category||product.productCategory===category);
   const updateSelection=(ids:number[])=>{
     const groups=ids.flatMap(id=>{
       const existing=draft.groups.find(group=>group.productId===id);
@@ -45,15 +50,15 @@ export function PlanningProducts({draft,products,appearances,disabled,onChange,o
     <div className="planning-fields"><label>产品类别<select aria-label="产品类别" value={category} onChange={event=>{
       const next=event.target.value;
       setCategory(next);
-    }}><option value="">全部类别</option>{[...new Set(products.map(product=>product.productCategory).filter(Boolean))].map(name=><option key={name}>{name}</option>)}</select></label></div>
-    <ProductLinePicker collapsible products={visible} mode="multiple" label="产品型号" selectedIds={draft.groups.map(group=>group.productId)} onChange={updateSelection} disabled={disabled}/>
+    }}><option value="">全部类别</option>{[...new Set(candidates.map(product=>product.productCategory).filter(Boolean))].map(name=><option key={name}>{name}</option>)}</select></label></div>
+    <ProductLinePicker collapsible products={visible} mode="multiple" label="产品型号" selectedIds={selectedIds} onChange={updateSelection} disabled={disabled}/>
     {draft.groups.length>0&&<section className="planning-selected-products" aria-label="产品档案信息">
       <header className="planning-section-title"><h3>产品档案信息</h3><span>已选 {draft.groups.length} 个型号</span></header>
       {draft.groups.map(group=>{
         const product=products.find(item=>item.id===group.productId);
         const issue=productRequirements(product,group.appearanceId);
         const configured=group.rows.filter(isConfiguredProject).length;
-        const active=group.productId===(draft.activeProductId??draft.groups[0]?.productId);
+        const active=group.productId===(selectedIds.includes(draft.activeProductId??0)?draft.activeProductId:selectedIds[0]);
         return <button type="button" className="planning-product-card" key={group.productId} aria-pressed={active}
           onClick={()=>onSelect(group.productId)}>
           <span className="planning-card-heading"><strong>{[product?.brandName,modelName(product,group.productId)].filter(Boolean).join(' · ')}</strong>
