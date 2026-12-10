@@ -68,8 +68,8 @@ test('planning shows a responsive selector alongside product configuration',asyn
   await page.goto('/');
   const selector=page.getByRole('region',{name:'产品资料',exact:true});
   const config=page.getByRole('region',{name:'项目选择',exact:true});
-  await selector.getByRole('radio',{name:/WB55/}).check();
-  await expect(selector.locator('dd').getByText('SKU-LONG-WIDTH-CHECK')).toBeVisible();
+  await selector.getByRole('checkbox',{name:/WB55/}).check();
+  await expect(selector.getByRole('region',{name:'产品档案信息'}).getByText('SKU-LONG-WIDTH-CHECK')).toBeVisible();
   for(const width of [1440,1280,800]){
     await page.setViewportSize({width,height:900});
     await page.keyboard.press("Escape");
@@ -77,8 +77,6 @@ test('planning shows a responsive selector alongside product configuration',asyn
     await page.screenshot({path:testInfo.outputPath(`planning-${width}.png`)});
   }
   await page.setViewportSize({width:1440,height:900});
-  await page.getByRole('button',{name:'批量规划',exact:true}).click();
-  await selector.getByRole('checkbox',{name:/WB55/}).check();
   await selector.getByRole('checkbox',{name:/SKU-2/}).check();
-  await expect(selector.getByText('已选 2 个型号')).toBeVisible();
+  await expect(selector.getByRole('status')).toHaveText('已选 2 个型号');
 });

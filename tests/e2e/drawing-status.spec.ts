@@ -95,16 +95,15 @@ test('new reservations display as pending across app reopen and change only on e
     await page.setViewportSize({ width: 1600, height: 1000 });
     await page.goto(connection.url);
     await navigate(page, '图号规划 / 更新包材');
-    await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=radio][value="${product.id}"]`).check();
+    await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=checkbox][value="${product.id}"]`).check();
     const next = page.getByRole('button', { name: '下一步', exact: true });
     await page.getByRole('combobox', { name: '第 1 行主类别' }).selectOption(String(main.id));
     await page.getByRole('combobox', { name: '第 1 行项目明细' }).selectOption(String(logo.id));
     await page.getByRole('combobox', { name: '第 1 行颜色' }).selectOption(String(white.id));
     await next.click();
     await expect(page.getByText('可占用', { exact: true })).toBeVisible();
-    await next.click();
     await page.getByRole('checkbox', { name: '已核对本次占号清单' }).check();
-    await page.getByRole('button', { name: '确认批量占号', exact: true }).click();
+    await page.getByRole('button', { name: '确认占号', exact: true }).click();
     await expect(page.getByRole('region', { name: '本次占号结果' })).toBeVisible();
     const formal = () => db.prepare('select id,full_code,sequence,product_id,appearance_id,status from drawing_numbers where id <> ?')
       .get(baselineDrawing.id) as { id: number; full_code: string; sequence: number; product_id: number; appearance_id: number; status: string };

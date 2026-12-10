@@ -4,10 +4,10 @@ import {PlanningPage} from '../../src/renderer/pages/PlanningPage';
 import {planningApiFixture,planningProduct,choosePlanningProduct,fillPlanningProject,checkPlanning,confirmPlanning} from './planning-workspace-fixture';
 
 describe('planning business interactions in the combined planning layout',()=>{
- it('clears an incompatible single-product selection when the product category changes',async()=>{
+ it('filters choices without clearing a selected product from another category',async()=>{
   const api=planningApiFixture();api.listProducts.mockResolvedValue([planningProduct,{...planningProduct,id:3,model:'F20',productCategory:'空气炸锅'}]);render(<PlanningPage api={api as never}/>);
-  fireEvent.click(await screen.findByRole('radio',{name:/T40/}));expect(screen.getByText('一号外观')).toBeVisible();
-  fireEvent.change(screen.getByLabelText('产品类别'),{target:{value:'空气炸锅'}});expect(screen.queryByRole('radio',{name:/T40/})).not.toBeInTheDocument();expect(screen.getByRole('radio',{name:/F20/})).not.toBeChecked();expect(screen.queryByText('一号外观')).not.toBeInTheDocument();expect(screen.getByRole('button',{name:'下一步'})).toBeDisabled();
+  fireEvent.click(await screen.findByRole('checkbox',{name:/T40/}));expect(screen.getByText('一号外观')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('产品类别'),{target:{value:'空气炸锅'}});expect(screen.queryByRole('checkbox',{name:/T40/})).not.toBeInTheDocument();expect(screen.getByRole('checkbox',{name:/F20/})).not.toBeChecked();expect(screen.getByText('一号外观')).toBeVisible();expect(screen.getByRole('button',{name:/T40.*待配置/})).toHaveAttribute('aria-pressed','true');
  });
  it('uses the fixed product appearance without invoking product management',async()=>{
   const api={...planningApiFixture(),listAppearanceVersions:vi.fn(),updateProduct:vi.fn()};api.listProducts.mockResolvedValue([{...planningProduct,defaultAppearanceId:12}]);render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject();await checkPlanning();
@@ -18,15 +18,16 @@ describe('planning business interactions in the combined planning layout',()=>{
   await checkPlanning();expect(await screen.findByText('项目资料不完整')).toBeVisible();expect(screen.getByText('可占用')).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'产品与项目'}));fireEvent.click(screen.getByRole('button',{name:'删除项目 2'}));expect(screen.queryByLabelText('第 2 行颜色')).not.toBeInTheDocument();
  });
- it('retains a valid sibling check when only one edited project is rechecked',async()=>{
-  const api=planningApiFixture();render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject();fireEvent.click(screen.getByRole('button',{name:'添加项目'}));fillPlanningProject(2,'8');await checkPlanning();await screen.findByText('02.0101.010.0202001');
-  fireEvent.click(screen.getByRole('button',{name:'产品与项目'}));fireEvent.change(screen.getByLabelText('第 1 行备注'),{target:{value:'已修正'}});fireEvent.click(screen.getByRole('button',{name:'图号检查'}));
-  const table=screen.getByRole('table'),bodyRows=within(table).getAllByRole('row').slice(1);expect(within(bodyRows[0]).getByText(/本项目有修改/)).toBeVisible();expect(within(bodyRows[1]).getByText('可占用')).toBeVisible();
-  fireEvent.click(within(bodyRows[0]).getByRole('button',{name:'单项重查'}));await waitFor(()=>expect(api.previewBatchPlan).toHaveBeenCalledTimes(2));expect(api.previewBatchPlan.mock.calls[1][0].groups[0].rows).toHaveLength(1);
+ it('rechecks only the selected failed row and keeps a valid sibling eligible',async()=>{
+  const api=planningApiFixture();render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject();fireEvent.click(screen.getByRole('button',{name:'添加项目'}));
+  await checkPlanning();expect(screen.getByText('可占用')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'单项重查'}));await waitFor(()=>expect(api.previewBatchPlan).toHaveBeenCalledTimes(2));
+  expect(api.previewBatchPlan.mock.calls[1][0].groups[0].rows).toHaveLength(1);
+  expect(screen.getByText('可占用')).toBeVisible();
  });
  it('requires a fresh check after a failed reservation and retains the user input',async()=>{
-  const api=planningApiFixture();api.reserveBatchPlan.mockRejectedValueOnce(new Error('推荐图号已变化，请重新查重'));render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject();fireEvent.change(screen.getByLabelText('第 1 行备注'),{target:{value:'保留本次输入'}});await checkPlanning();fireEvent.click(screen.getByRole('button',{name:'下一步'}));fireEvent.click(screen.getByLabelText('已核对本次占号清单'));fireEvent.click(screen.getByRole('button',{name:'确认批量占号'}));
-  expect(await screen.findByRole('alert')).toHaveTextContent('推荐图号已变化');fireEvent.click(screen.getByRole('button',{name:'确认占号'}));expect(screen.getByRole('button',{name:'确认批量占号'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'产品与项目'}));expect(screen.getByLabelText('第 1 行备注')).toHaveValue('保留本次输入');
+  const api=planningApiFixture();api.reserveBatchPlan.mockRejectedValueOnce(new Error('推荐图号已变化，请重新查重'));render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject();fireEvent.change(screen.getByLabelText('第 1 行备注'),{target:{value:'保留本次输入'}});await checkPlanning();fireEvent.click(screen.getByLabelText('已核对本次占号清单'));fireEvent.click(screen.getByRole('button',{name:'确认占号'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('推荐图号已变化');expect(screen.getByRole('button',{name:'确认占号'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'产品与项目'}));expect(screen.getByLabelText('第 1 行备注')).toHaveValue('保留本次输入');
  });
  it('passes only successfully returned identities to drawing and file navigation and preserves them on reentry',async()=>{
   const api=planningApiFixture(),library=vi.fn(),generate=vi.fn();const view=render(<PlanningPage api={api as never} onOpenDrawingLibrary={library} onGenerateFiles={generate}/>);await choosePlanningProduct();fillPlanningProject();await confirmPlanning();
@@ -43,14 +44,14 @@ describe('planning business interactions in the combined planning layout',()=>{
   const api=planningApiFixture();const view=render(<PlanningPage api={api as never} active/>);await choosePlanningProduct();fillPlanningProject();const note=screen.getByLabelText('第 1 行备注');fireEvent.change(note,{target:{value:'未保存的编辑'}});
   view.rerender(<PlanningPage api={api as never} active={false}/>);api.listProducts.mockResolvedValue([planningProduct,{...planningProduct,id:3,model:'新型号'}]);view.rerender(<PlanningPage api={api as never} active/>);
   await waitFor(()=>expect(api.listProducts).toHaveBeenCalledTimes(2));expect(screen.getByLabelText('第 1 行备注')).toBe(note);expect(note).toHaveValue('未保存的编辑');
-  fireEvent.click(screen.getByRole('button',{name:'产品与项目'}));expect(await screen.findByRole('radio',{name:/新型号/})).toBeInTheDocument();expect(screen.getByRole('radio',{name:/T40/})).toBeChecked();
+  fireEvent.click(screen.getByRole('button',{name:'产品与项目'}));expect(await screen.findByRole('checkbox',{name:/新型号/})).toBeInTheDocument();expect(screen.getByRole('checkbox',{name:/T40/})).toBeChecked();
  });
  it('keeps input after a draft save failure and can retry saving',async()=>{
-  const api=planningApiFixture();api.savePlanningDraft.mockRejectedValueOnce(new Error('草稿磁盘不可写'));render(<PlanningPage api={api as never}/>);fireEvent.click(await screen.findByRole('radio',{name:/T40/}));
-  expect(await screen.findByRole('alert')).toHaveTextContent('草稿磁盘不可写');expect(screen.getByRole('radio',{name:/T40/})).toBeChecked();fireEvent.click(screen.getByRole('button',{name:'重试保存草稿'}));expect(await screen.findByText('草稿已保存')).toBeVisible();
+  const api=planningApiFixture();api.savePlanningDraft.mockRejectedValueOnce(new Error('草稿磁盘不可写'));render(<PlanningPage api={api as never}/>);fireEvent.click(await screen.findByRole('checkbox',{name:/T40/}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('草稿磁盘不可写');expect(screen.getByRole('checkbox',{name:/T40/})).toBeChecked();fireEvent.click(screen.getByRole('button',{name:'重试保存草稿'}));expect(await screen.findByText('草稿已保存')).toBeVisible();
  });
- it('deletes only the selected mode draft without issuing reservation or release operations',async()=>{
-  const api=planningApiFixture();render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject();await waitFor(()=>expect(api.savePlanningDraft).toHaveBeenCalled());fireEvent.click(screen.getByRole('button',{name:'删除当前草稿'}));await screen.findByText('草稿已删除，正式图号保持不变');expect(api.deletePlanningDraft).toHaveBeenCalledWith('new',expect.any(Number));expect(api.reserveBatchPlan).not.toHaveBeenCalled();
+ it('deletes only the unified draft without issuing reservation or release operations',async()=>{
+  const api=planningApiFixture();render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject();await waitFor(()=>expect(api.savePlanningDraft).toHaveBeenCalled());fireEvent.click(screen.getByRole('button',{name:'删除当前草稿'}));await screen.findByText('草稿已删除，正式图号保持不变');expect(api.deletePlanningDraft).toHaveBeenCalledWith('unified',expect.any(Number));expect(api.reserveBatchPlan).not.toHaveBeenCalled();
  });
  it('uses a real white identity for sharing and permits independent color numbering per project',async()=>{
   const api=planningApiFixture();render(<PlanningPage api={api as never}/>);await choosePlanningProduct();fillPlanningProject(1,'6','7');expect(screen.getByLabelText('第 1 行独立占号')).not.toBeChecked();fireEvent.click(screen.getByRole('button',{name:'查看真实白色基准'}));expect(await screen.findByRole('option',{name:/T40白色铭牌/})).toBeInTheDocument();fireEvent.change(screen.getByLabelText('第 1 行白色基准'),{target:{value:'planned:90'}});await checkPlanning();expect(screen.getByText('共用已有图号')).toBeVisible();

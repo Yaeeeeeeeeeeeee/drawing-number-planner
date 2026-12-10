@@ -48,7 +48,7 @@ try {
   await expect(page.getByRole('checkbox', { name: '显示版本状态列', exact: true })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: '显示判断状态列', exact: true })).toBeChecked();
   await page.screenshot({ path: join(evidence, 'windows-drawing-column-settings.png') });
-  if (version.applicationVersion === '1.8.0') {
+  if (['1.8.0', '1.8.1'].includes(version.applicationVersion)) {
     const navigation = page.getByRole('navigation', { name: '主导航' });
     const openWorkspace = async (name) => {
       if (!(await navigation.isVisible())) await page.getByRole('button', { name: '展开导航', exact: true }).click();
@@ -58,6 +58,10 @@ try {
     await expect(page.getByRole('region', { name: '产品资料', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: '项目选择', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: /外观/ })).toHaveCount(0);
+    if (version.applicationVersion === '1.8.1') {
+      await expect(page.getByRole('navigation', { name: '规划步骤' }).getByRole('button')).toHaveCount(2);
+      await expect(page.getByRole('button', { name: '下一步', exact: true })).toBeDisabled();
+    }
     await page.screenshot({ path: join(evidence, 'windows-desktop-planning.png') });
 
     await openWorkspace('BOM 管理');
@@ -94,5 +98,5 @@ execFileSync(executable, ['-e', nativeDbCheck, appRoot, join(profile.dataDir, 'p
 writeFileSync(join(evidence, 'windows-native-ui.json'), JSON.stringify({
   ...version, actualInstallation: true, nativeApplicationRan: true, allCheckedColumnsPassed: true,
   freshDatabaseOnly: true,
-  desktopWorkspacesOpened: version.applicationVersion === '1.8.0',
+  desktopWorkspacesOpened: ['1.8.0', '1.8.1'].includes(version.applicationVersion),
 }, null, 2));

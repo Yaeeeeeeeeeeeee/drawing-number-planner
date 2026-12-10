@@ -93,7 +93,7 @@ export interface BatchPlanningResult { results: Array<{ productId: number; clien
   outcome: 'reserved' | 'shared' | 'failed'; drawing?: WhiteDrawingBase; error?: { code: string; message: string } }> }
 export interface PlanningWhiteBasesInput { productId: number; appearanceId?: number; appearanceVersionId?: number; mainCategoryId?: number; projectItemId: number }
 
-export type PlanningDraftMode = 'new' | 'batch';
+export type PlanningDraftMode = 'new' | 'batch' | 'unified';
 export interface PlanningDraftInput {
   step: 1 | 2 | 3 | 4; activeProductId?: number;
   groups: Array<{ productId: number; appearanceId?: number; appearanceVersionId?: number;

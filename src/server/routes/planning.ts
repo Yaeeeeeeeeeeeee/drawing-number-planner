@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
-import { PlanningDraftError, PlanningDraftStore, planningDraftInputSchema } from '../../core/planning/planning-draft-store.js';
+import { PlanningDraftError, PlanningDraftStore, planningDraftInputSchema, unifiedPlanningDraftInputSchema } from '../../core/planning/planning-draft-store.js';
 import type { BatchPlanningRow } from '../../core/planning/planning-types.js';
 import { PlanningError } from '../../core/planning/planning-errors.js';
 import type { PlanningService } from '../../core/planning/planning-service.js';
@@ -41,7 +41,7 @@ const batchSchema = z.object({ groups: z.array(z.object({ productId: z.number().
   appearanceId: z.number().int().optional().catch(0), appearanceVersionId: z.number().int().optional().catch(0),
   rows: z.array(batchRowSchema).min(1).max(100) })).min(1).max(100) });
 const batchReserveSchema = batchSchema.extend({ confirmed: z.literal(true) });
-const draftModeSchema = z.enum(['new', 'batch']);
+const draftModeSchema = z.enum(['new', 'batch', 'unified']);
 const expectedRevisionSchema = z.number().int().nonnegative().optional();
 
 function sendPlanningError(error: unknown, reply: FastifyReply) {
@@ -101,7 +101,7 @@ export function registerPlanningRoutes(app: FastifyInstance, service: PlanningSe
     });
     app.put('/api/planning/drafts/:mode', async (request, reply) => {
       const mode = draftModeSchema.safeParse((request.params as {mode:string}).mode);
-      const input = z.object({ input: planningDraftInputSchema, expectedRevision: expectedRevisionSchema }).safeParse(request.body);
+      const input = z.object({ input: (mode.success && mode.data==='unified' ? unifiedPlanningDraftInputSchema : planningDraftInputSchema), expectedRevision: expectedRevisionSchema }).safeParse(request.body);
       if (!mode.success || !input.success) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: '草稿数据无效' } });
       try { return { draft: draftStore.save(mode.data, input.data.input, input.data.expectedRevision) }; }
       catch (error) { return sendPlanningError(error, reply); }

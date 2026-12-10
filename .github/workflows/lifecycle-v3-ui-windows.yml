@@ -1,7 +1,7 @@
 name: Lifecycle V3 UI Windows installer
 on:
   push:
-    branches: [codex/lifecycle-v3-ui-release, codex/desktop-ui-v1.8.0]
+    branches: [codex/lifecycle-v3-ui-release, codex/desktop-ui-v1.8.0, codex/planner-unified-flow-01]
   workflow_dispatch:
 permissions:
   contents: read
@@ -94,7 +94,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Installed application verification failed' }
           $short = $env:PLANNER_ACCEPTANCE_REVISION.Substring(0,7)
           $version = (Get-Content Comprehensive-Windows/resources/app/package.json -Raw | ConvertFrom-Json).version
-          $label = if ($version -eq '1.8.0') { 'Desktop-Candidate' } else { 'Lifecycle-V3' }
+          $label = if ($version -in '1.8.0', '1.8.1') { 'Desktop-Candidate' } else { 'Lifecycle-V3' }
           $name = "DrawingNumberPlanner-$version-$label-$short-Windows-x64-Setup.exe"
           Rename-Item -LiteralPath 'installer/图号规划器-Windows-x64-安装包.exe' -NewName $name
           $hash = (Get-FileHash "installer/$name" -Algorithm SHA256).Hash.ToLowerInvariant()

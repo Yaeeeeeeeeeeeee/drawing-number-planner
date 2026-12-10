@@ -51,3 +51,32 @@ it('rejects a delayed initial save after another client saved and deleted the dr
  const before=readFileSync(path,'utf8');expect(()=>a.save('new',input)).toThrowError(expect.objectContaining({code:'DRAFT_STALE'}));
  expect(readFileSync(path,'utf8')).toBe(before);expect(a.read('new')).toBeNull();
 });
+
+it('restores legacy single and batch inputs into one working draft without rewriting legacy records', () => {
+ const {path}=fixture(), store=new PlanningDraftStore(path);
+ const single=store.save('new',{...input,step:4,groups:[{productId:1,rows:[{clientId:'shared-id',notes:'single'}]}]},0);
+ const batch=store.save('batch',{...input,groups:[{productId:1,rows:[{clientId:'shared-id',notes:'batch'}]},{productId:2,rows:[{clientId:'t60'}]}]},0);
+ const bytes=readFileSync(path,'utf8');
+ const restored=store.state('unified');
+ expect(store.state('unified')).toEqual(restored);
+ expect(restored.draft).toMatchObject({requiresCheck:true,input:{step:1}});
+ expect(restored.draft!.input.groups.find(group=>group.productId===1)?.rows.map(row=>row.notes).sort()).toEqual(['batch','single']);
+ expect(new Set(restored.draft!.input.groups[0].rows.map(row=>row.clientId)).size).toBe(2);
+ expect(readFileSync(path,'utf8')).toBe(bytes);
+ const saved=store.save('unified',restored.draft!.input,restored.revision);
+ expect(store.read('unified')).toEqual(saved);
+ store.delete('unified',saved.revision);
+ expect(store.read('unified')).toBeNull();
+ expect(store.read('new')).toEqual(single);
+ expect(store.read('batch')).toEqual(batch);
+});
+
+it('preserves over-capacity legacy inputs without changing the occupation request limit', () => {
+ const {path}=fixture(), store=new PlanningDraftStore(path);
+ const groups=(prefix:string)=>[{productId:1,rows:Array.from({length:100},(_,index)=>({clientId:prefix+index}))}];
+ store.save('new',{step:2,groups:groups('new')},0);
+ store.save('batch',{step:3,groups:groups('batch')},0);
+ const {draft,revision}=store.state('unified');
+ expect(draft!.input.groups[0].rows).toHaveLength(200);
+ expect(store.save('unified',draft!.input,revision).input.groups[0].rows).toHaveLength(200);
+});

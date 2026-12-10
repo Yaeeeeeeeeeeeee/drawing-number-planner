@@ -31,7 +31,7 @@ it('keeps the Chinese installer product version equal to the packaged applicatio
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
   const installer = readFileSync('scripts/comprehensive-windows-installer.iss', 'utf8');
   const workflow = readFileSync('.github/workflows/comprehensive-windows-delivery.yml','utf8');
-  expect(version).toBe('1.8.0');
+  expect(version).toBe('1.8.1');
   expect(installer).toMatch(/^AppVersion=\{#ApplicationVersion\}$/m);
   expect(workflow).toContain('Get-Content Comprehensive-Windows/resources/app/package.json');
   expect(workflow).toContain('/DApplicationVersion=$version');

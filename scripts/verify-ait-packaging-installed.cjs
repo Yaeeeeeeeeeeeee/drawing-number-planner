@@ -82,7 +82,7 @@ module.exports=async function verify({page,app,source,workspace,evidence,databas
  await rule.getByLabel('允许长宽互换（高度不参与）',{exact:true}).check();await rule.getByRole('button',{name:'保存匹配规则',exact:true}).click();await rule.waitFor({state:'detached'});
  await capture('AIT-模板尺寸规则真实保存',{responsive:true});
  await navigation.getByRole('button',{name:'图号规划 / 更新包材',exact:true}).click();await page.getByRole('heading',{name:'图号规划',exact:true}).waitFor();
- await page.getByRole('combobox',{name:'产品类别',exact:true}).selectOption(product.productCategory);await page.getByRole('radio',{name:new RegExp(product.model)}).check();
+ await page.getByRole('combobox',{name:'产品类别',exact:true}).selectOption(product.productCategory);const unified=await page.getByRole('heading',{name:'选择产品',exact:true}).isVisible();await page.getByRole(unified?'checkbox':'radio',{name:new RegExp(product.model)}).check();
  if (!(await page.getByRole('region',{name:'项目选择',exact:true}).isVisible())) await page.getByRole('button',{name:'下一步',exact:true}).click();
  await page.getByRole('combobox',{name:'第 1 行主类别',exact:true}).selectOption(String(main.id));await page.getByRole('combobox',{name:'第 1 行项目明细',exact:true}).selectOption(String(templateProject.id));await page.getByRole('combobox',{name:'第 1 行颜色',exact:true}).selectOption(String(color.id));
  // This fixture color is named 验收白色, not a real white dictionary entry.
@@ -91,8 +91,8 @@ module.exports=async function verify({page,app,source,workspace,evidence,databas
  assert.equal(await page.getByRole('group',{name:/本次尺寸/u}).count(),0);assert.equal(await page.getByRole('spinbutton').count(),0);assert.equal(await page.getByRole('button',{name:'生成文件',exact:true}).count(),0);
  await page.getByRole('button',{name:'下一步',exact:true}).click();await page.getByText('可占用',{exact:true}).waitFor();
  await capture('UI16-图号规划四步检查',{responsive:true});
- await page.getByRole('button',{name:'下一步',exact:true}).click();assert.equal(await page.getByRole('button',{name:'确认批量占号',exact:true}).isDisabled(),true);
- await page.getByRole('checkbox',{name:'已核对本次占号清单',exact:true}).check();await page.getByRole('button',{name:'确认批量占号',exact:true}).click();await page.getByText('成功 1 项',{exact:true}).waitFor();
+ if(!unified) await page.getByRole('button',{name:'下一步',exact:true}).click();const confirm=page.getByRole('button',{name:unified?'确认占号':'确认批量占号',exact:true});assert.equal(await confirm.isDisabled(),true);
+ await page.getByRole('checkbox',{name:'已核对本次占号清单',exact:true}).check();await confirm.click();await page.getByText('成功 1 项',{exact:true}).waitFor();
  const drawings=(await request(`/api/drawings?productId=${product.id}`)).items;assert.equal(drawings.length,1);const drawing=drawings[0];
  if(!app)await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(page.url()).origin});
  await page.getByRole('button',{name:`复制图号 ${drawing.fullCode}`,exact:true}).click();
