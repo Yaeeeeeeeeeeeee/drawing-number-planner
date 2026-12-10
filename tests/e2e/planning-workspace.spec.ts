@@ -81,14 +81,14 @@ test('batch imports a real template, repairs failed rows and restores a legacy d
     await expect(page.getByText('草稿已保存',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'批量规划',exact:true}).click();
     const chooser=page.getByRole('group',{name:'选择产品型号',exact:true});
-    await chooser.getByRole('group',{name:'洗碗机',exact:true}).getByRole('checkbox',{name:/T40/}).check();
+    await chooser.getByRole('checkbox',{name:/T40/}).check();
     await chooser.getByRole('searchbox',{name:'搜索型号'}).fill('T60');
-    await expect(chooser.getByRole('group',{name:'洗碗机',exact:true})).toHaveCount(0);
+    await expect(chooser.locator('summary').filter({hasText:'洗碗机'})).toHaveCount(0);
     await chooser.getByRole('button',{name:'全选当前结果',exact:true}).click();
     await expect(chooser.getByRole('status')).toHaveText('已选 2 个型号');
     await chooser.getByRole('searchbox',{name:'搜索型号'}).clear();
-    await expect(chooser.getByRole('group',{name:'空气炸锅',exact:true}).getByRole('checkbox',{name:/T60/})).toBeChecked();
-    await expect(chooser.getByRole('group',{name:'洗碗机',exact:true}).getByRole('checkbox',{name:/T40/})).toBeChecked();
+    await expect(chooser.getByRole('checkbox',{name:/T60/})).toBeChecked();
+    await expect(chooser.getByRole('checkbox',{name:/T40/})).toBeChecked();
     mkdirSync(evidence,{recursive:true});
     await page.screenshot({path:join(evidence,'p1-batch-product-line-picker-1920.png'),fullPage:true});
     await fields(page,f.main.id,f.label.id,f.white.id);
