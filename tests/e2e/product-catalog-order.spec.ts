@@ -56,7 +56,7 @@ test('PDF navigation saves category and model order shared across modules', asyn
   await appNavigation.getByRole('button',{name:'PDF 文件中心',exact:true}).click();
   await expect(modelRows.first()).toContainText('ORDER-B');
   await appNavigation.getByRole('button',{name:/图号规划/}).click();
-  const choices = page.getByRole('region',{name:'产品选择',exact:true});
+  const choices = page.getByRole('region',{name:'产品资料',exact:true});
   await expect(choices.locator('summary').first()).toHaveText('ORDER SECOND');
   await expect(choices.getByRole('radio').nth(1)).toHaveAccessibleName(/ORDER-B/);
   await appNavigation.getByRole('button',{name:'图号库',exact:true}).click();
