@@ -59,7 +59,11 @@
   --bom-caption: #5f6469;
 }
 .bom-desktop .bom-sticky-header { position: static; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
-.bom-desktop .segmented-tabs { margin-top: 10px; }
+.bom-page.bom-desktop .bom-sticky-header .page-header { min-height: 0; padding-bottom: 0; border-bottom: 0; }
+.bom-page-description { margin: 4px 0 0; color: var(--bom-caption); }
+.bom-desktop .segmented-tabs { margin-top: 12px; padding-top: 0; gap: 8px; border: 0; }
+.bom-desktop .segmented-tabs button { border: 0; border-radius: 10px; }
+.bom-desktop .segmented-tabs button[aria-selected="true"] { background: var(--bom-card); color: var(--ws-text); }
 .bom-desktop-basics { padding-block: 24px; border-bottom: 1px solid var(--line); }
 .bom-desktop-basics h2, .bom-project-list-heading h2 { margin: 0 0 14px; font-size: 17px; }
 .bom-desktop .bom-basics { margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -110,3 +114,5 @@
 .bom-page.bom-desktop .bom-edit-field label > small { grid-column: 1; }
 
 .bom-page.bom-desktop .bom-sticky-header .page-header h1 { font-size: clamp(28px, 3vw, 40px); }
+
+.bom-upload-card .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }

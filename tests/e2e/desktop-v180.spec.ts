@@ -11,6 +11,7 @@ test('BOM editor keeps the confirmed sections, attachments and save controls at 
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: 'BOM 管理', exact: true }).click();
   const card = page.getByRole('article', { name: 'BOM 项目 1', exact: true });
   await expect(card).toBeVisible();
+  await expect(page.getByText('维护产品包材及物料变更信息')).toBeVisible();
   const sections = card.locator('.bom-editor-section h4');
   await expect(sections).toHaveText(['核心标识', '规格属性', '图片与变更信息']);
   const summary = card.locator('summary');
@@ -22,6 +23,7 @@ test('BOM editor keeps the confirmed sections, attachments and save controls at 
   await expect(material).toHaveValue('隔离验收样本');
   for (const { label, width, height } of viewports) {
     await page.setViewportSize({ width, height });
+    await page.keyboard.press('Escape');
     const fields = card.locator('.bom-attachment-control');
     await expect(fields).toHaveCount(2);
     await expect.poll(async () => {
@@ -53,6 +55,7 @@ test('outbound workbench keeps all four steps and puts address controls beside t
   await composer.getByRole('textbox', { name: '正文' }).fill('本次变更说明');
   for (const { label, width, height } of viewports) {
     await page.setViewportSize({ width, height });
+    await page.keyboard.press('Escape');
     await expect.poll(async () => {
       const left = (await settings.boundingBox())!;
       const right = (await composer.boundingBox())!;
