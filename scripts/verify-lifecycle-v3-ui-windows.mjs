@@ -50,18 +50,22 @@ try {
   await page.screenshot({ path: join(evidence, 'windows-drawing-column-settings.png') });
   if (version.applicationVersion === '1.8.0') {
     const navigation = page.getByRole('navigation', { name: '主导航' });
-    await navigation.getByRole('button', { name: '图号规划 / 更新包材', exact: true }).click();
+    const openWorkspace = async (name) => {
+      if (!(await navigation.isVisible())) await page.getByRole('button', { name: '展开导航', exact: true }).click();
+      await navigation.getByRole('button', { name, exact: true }).click();
+    };
+    await openWorkspace('图号规划 / 更新包材');
     await expect(page.getByRole('region', { name: '产品资料', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: '项目选择', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: /外观/ })).toHaveCount(0);
     await page.screenshot({ path: join(evidence, 'windows-desktop-planning.png') });
 
-    await navigation.getByRole('button', { name: 'BOM 管理', exact: true }).click();
+    await openWorkspace('BOM 管理');
     await expect(page.getByRole('region', { name: '基本信息', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '查询 BOM', exact: true })).toBeVisible();
     await page.screenshot({ path: join(evidence, 'windows-desktop-bom.png') });
 
-    await navigation.getByRole('button', { name: '外发资料', exact: true }).click();
+    await openWorkspace('外发资料');
     await expect(page.getByRole('region', { name: '选择外发范围', exact: true })).toBeVisible();
     await page.getByText('编辑邮件草稿', { exact: true }).click();
     await expect(page.getByRole('region', { name: '邮件草稿内容', exact: true }).getByRole('textbox', { name: '收件人文本' })).toBeVisible();
