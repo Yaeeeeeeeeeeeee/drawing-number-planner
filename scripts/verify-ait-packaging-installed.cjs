@@ -83,7 +83,7 @@ module.exports=async function verify({page,app,source,workspace,evidence,databas
  await capture('AIT-模板尺寸规则真实保存',{responsive:true});
  await navigation.getByRole('button',{name:'图号规划 / 更新包材',exact:true}).click();await page.getByRole('heading',{name:'图号规划',exact:true}).waitFor();
  await page.getByRole('combobox',{name:'产品类别',exact:true}).selectOption(product.productCategory);await page.getByRole('radio',{name:new RegExp(product.model)}).check();
- await page.getByRole('button',{name:'下一步',exact:true}).click();
+ if (!(await page.getByRole('region',{name:'项目选择',exact:true}).isVisible())) await page.getByRole('button',{name:'下一步',exact:true}).click();
  await page.getByRole('combobox',{name:'第 1 行主类别',exact:true}).selectOption(String(main.id));await page.getByRole('combobox',{name:'第 1 行项目明细',exact:true}).selectOption(String(templateProject.id));await page.getByRole('combobox',{name:'第 1 行颜色',exact:true}).selectOption(String(color.id));
  // This fixture color is named 验收白色, not a real white dictionary entry.
  // Explicit independent numbering avoids inventing a white sharing baseline.

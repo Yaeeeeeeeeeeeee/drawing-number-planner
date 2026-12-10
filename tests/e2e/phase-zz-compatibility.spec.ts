@@ -78,9 +78,8 @@ test('compatibility correction scans history, preserves occupancy, and reports c
   await page.getByRole('button', { name: '关闭图号详情', exact: true }).click();
 
   await page.getByRole('button', { name: /图号规划/ }).click();
-  await page.getByRole('button',{name:'产品资料',exact:true}).click();
+  await page.getByRole('button',{name:'产品与项目',exact:true}).click();
   await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=radio][value="${productId}"]`).check();
-  await page.getByRole('button',{name:'下一步',exact:true}).click();
   await page.getByLabel('第 1 行主类别').selectOption(String(mainId));
   await page.getByLabel('第 1 行项目明细').selectOption(String(projectId));
   await page.getByLabel('第 1 行颜色').selectOption(String(colorId));
@@ -106,9 +105,8 @@ test('compatibility correction scans history, preserves occupancy, and reports c
   await page.getByRole('button', { name: '关闭图号详情', exact: true }).click();
 
   await page.getByRole('button', { name: /图号规划/ }).click();
-  await page.getByRole('button',{name:'产品资料',exact:true}).click();
+  await page.getByRole('button',{name:'产品与项目',exact:true}).click();
   await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=radio][value="${productId}"]`).check();
-  await page.getByRole('button',{name:'下一步',exact:true}).click();
   await page.getByLabel('第 1 行主类别').selectOption(String(mainId));
   await page.getByLabel('第 1 行项目明细').selectOption(String(projectId));
   await page.getByLabel('第 1 行颜色').selectOption(String(colorId));

@@ -27,7 +27,8 @@ module.exports=async function verify({page,app,source,workspace,evidence,databas
  if(!await navigation.isVisible())await page.getByRole('button',{name:'展开导航',exact:true}).click();
  await navigation.getByRole('button',{name:'图号规划 / 更新包材',exact:true}).click();await page.getByRole('button',{name:'批量规划',exact:true}).click();
  for(const product of products)await page.getByRole('checkbox',{name:new RegExp(product.model)}).check();
- await page.getByRole('button',{name:'下一步',exact:true}).click();
+ const combined=await page.getByRole('region',{name:'项目选择',exact:true}).isVisible();
+ if(!combined) await page.getByRole('button',{name:'下一步',exact:true}).click();
  const fields=async(number,project)=>{
   await page.getByRole('combobox',{name:`第 ${number} 行主类别`,exact:true}).selectOption(String(main.id));
   await page.getByRole('combobox',{name:`第 ${number} 行项目明细`,exact:true}).selectOption(String(project.id));
@@ -38,7 +39,7 @@ module.exports=async function verify({page,app,source,workspace,evidence,databas
  await page.getByRole('textbox',{name:'第 1 行备注',exact:true}).fill('型号A独立输入');await page.getByRole('tab',{name:new RegExp(products[1].model)}).click();await fields(1,projects[0]);
  await page.getByRole('tab',{name:new RegExp(products[0].model)}).click();assert.equal(await page.getByRole('textbox',{name:'第 1 行备注',exact:true}).inputValue(),'型号A独立输入');
  await page.getByRole('button',{name:'下一步',exact:true}).click();await expect(page.getByText('可占用',{exact:true})).toHaveCount(3);
- assert.equal(await page.getByRole('navigation',{name:'规划步骤'}).getByRole('button').count(),3);
+ assert.equal(await page.getByRole('navigation',{name:'规划步骤'}).getByRole('button').count(),combined?2:3);
  assert.equal(await page.getByRole('button',{name:'确认批量占号',exact:true}).isDisabled(),true);
  // The saved step survives a real renderer reload; approval never does.
  await expect.poll(async()=>{const state=await request('/api/planning/drafts/batch');return state.draft?.input.step;}).toBe(3);

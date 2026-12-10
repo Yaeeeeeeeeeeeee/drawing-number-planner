@@ -1,3 +1,4 @@
+import { ChevronDown, Plus } from 'lucide-react';
 import { useState } from 'react';
 import type { BomCandidateView, BomItemAssetView, BomItemView, BomQrCandidateView, BomQrCodeView, BomVersionView, DictionaryItemView, MaterialBatchView } from '../../data/client';
 import { useBomPreviewFailures } from './BomAssetPreview';
@@ -38,7 +39,12 @@ export function BomEditor({ base, reuseSource = base, rows, mainCategories, proj
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
   const markTouched = (id: string) => setTouched(previous => previous[id] ? previous : { ...previous, [id]: true });
-  const focusField = (id: string) => document.getElementById(id)?.focus();
+  const focusField = (id: string) => {
+    const field = document.getElementById(id);
+    const card = field?.closest<HTMLDetailsElement>('.bom-project-card > details');
+    if (card) card.open = true;
+    field?.focus();
+  };
   const fieldIdFor = (message: string) => {
     if (message.startsWith('业务变更日期：')) return 'bom-business-date';
     const match = /^项目 (\d+) · (主类别|项目|图号)：/.exec(message);
@@ -56,7 +62,7 @@ export function BomEditor({ base, reuseSource = base, rows, mainCategories, proj
   const blockedByVoidedDrawing = blockers.some(message => message.includes('原引用已作废'));
 
   return <section aria-label="添加 BOM">
-    <div className="batch-toolbar"><div><h2>{editing ? '编辑所选 BOM' : '当前 BOM'}</h2><small>{rows.length} 个项目</small></div></div>
+    <div className="bom-project-list-heading"><h2>{editing ? '编辑所选 BOM' : 'BOM 项目'}</h2><span>共 {rows.length} 个项目</span></div>
     {!base && rows.length === 0 && <div className="bom-empty"><strong>尚无当前 BOM</strong><span>添加至少一个项目后保存。</span></div>}
     <div className="bom-work-list">{rows.map((row, index) => {
       const selected = row.candidates.find((item) => candidateKey(item) === row.drawingId);
@@ -64,9 +70,17 @@ export function BomEditor({ base, reuseSource = base, rows, mainCategories, proj
       const mainError = (submitted || touched[`${row.clientId}-main`]) && fieldErrors.some(text => text.includes('· 主类别：'));
       const projectError = (submitted || touched[`${row.clientId}-project`]) && fieldErrors.some(text => text.includes('· 项目：'));
       const drawingError = (submitted || touched[`${row.clientId}-drawing`]) && fieldErrors.find(text => text.includes('· 图号：'));
-      return <article className="bom-work-record" key={row.clientId} aria-label={`BOM 项目 ${index + 1}`}>
-        <div className="bom-record-heading"><strong>项目 {index + 1} · {projects.find((item) => String(item.id) === row.projectItemId)?.name || '未选择'}</strong><BomRecordNotices index={index + 1} blocked={Boolean(mainError || projectError || drawingError)} drawingStatus={selected?.status} batchMissing={batches.some((batch) => String(batch.id) === row.effectiveMaterialBatchId && !batch.isPresent)} previewFailed={[row.imageAsset, row.diagramAsset].some((asset) => asset && failures[asset.assetId])} noCandidates={Boolean(row.projectItemId && row.candidatesLoaded && row.candidates.length === 0)} />
-          <button className="text-button" type="button" disabled={busy} aria-label={`删除 BOM 项目 ${index + 1}`} onClick={() => onDelete(row.clientId)}>移除项目</button></div>
+      const main = mainCategories.find(item => String(item.id) === row.mainCategoryId);
+      const project = projects.find(item => String(item.id) === row.projectItemId);
+      return <article className="bom-work-record bom-project-card" key={row.clientId} aria-label={`BOM 项目 ${index + 1}`}>
+        <details open>
+        <summary className="bom-project-summary">
+          <div><strong>{String(index + 1).padStart(2, '0')} · {project?.name ?? '未选择'}</strong>
+            {(main || project) && <small>{[main, project].flatMap(item => item ? [`${item.code} ${item.name}`] : []).join(' · ')}</small>}
+          </div>
+          <span className="bom-project-summary-action"><span className="bom-editing-tag">编辑中</span><ChevronDown size={18} aria-hidden="true" /></span>
+        </summary>
+        <BomRecordNotices index={index + 1} blocked={Boolean(mainError || projectError || drawingError)} drawingStatus={selected?.status} batchMissing={batches.some((batch) => String(batch.id) === row.effectiveMaterialBatchId && !batch.isPresent)} previewFailed={[row.imageAsset, row.diagramAsset].some((asset) => asset && failures[asset.assetId])} noCandidates={Boolean(row.projectItemId && row.candidatesLoaded && row.candidates.length === 0)} />
         <BomEditComparison changeDetails={row.changeDetails} index={index + 1} original={base?.items.find((item) => item.bomItemId === row.originalItemId)} mainCategories={mainCategories} projects={projects}>
           <div className="bom-category-field">
             <label><span>主类别 <span aria-hidden="true" className="bom-required">*</span></span><select id={`${row.clientId}-main`} aria-invalid={mainError || undefined} aria-describedby={mainError ? `${row.clientId}-main-error` : undefined} aria-required="true" aria-label={`第 ${index + 1} 行主类别`} disabled={busy} value={row.mainCategoryId} onBlur={event => markTouched(event.target.id)} onChange={(e) => onMainCategory(row, e.target.value)}><option value="">请选择</option>{mainCategories.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
@@ -79,17 +93,19 @@ export function BomEditor({ base, reuseSource = base, rows, mainCategories, proj
           <BomDrawingField key={row.projectItemId} row={row} index={index + 1} selected={selected} busy={busy} drawingError={drawingError || undefined}
             onBlur={() => markTouched(`${row.clientId}-drawing`)} onWhite={value => onWhite(row, value)} onDrawing={value => onDrawing(row, value)} />
           <label><span>生效批次（可选）</span><select aria-label={`第 ${index + 1} 行生效资料批次`} disabled={busy} value={row.effectiveMaterialBatchId} onChange={(e) => onChange(row, 'effectiveMaterialBatchId', e.target.value)}><option value="">未选择</option>{batches.filter((batch) => batch.isPresent || String(batch.id) === row.effectiveMaterialBatchId).map((batch) => <option key={batch.id} value={batch.id}>{materialBatchLabel(batch.name)}{!batch.isPresent ? '（已缺失，保留原记录）' : ''}</option>)}</select>{row.effectiveMaterialBatchId && batches.some((batch) => String(batch.id) === row.effectiveMaterialBatchId && !batch.isPresent) && <small className="bom-candidate-empty">批次缺失 · 保留原记录</small>}</label>
-          <label><span>材质</span><input aria-label={`第 ${index + 1} 行材质`} disabled={busy} value={row.material} onChange={(e) => onChange(row, 'material', e.target.value)} /></label>
-          <label><span>尺寸</span><input aria-label={`第 ${index + 1} 行尺寸`} disabled={busy} value={row.dimensions} onChange={(e) => onChange(row, 'dimensions', e.target.value)} /></label>
+          <label><span>材质</span><input aria-label={`第 ${index + 1} 行材质`} disabled={busy} placeholder="请选择或填写" value={row.material} onChange={(e) => onChange(row, 'material', e.target.value)} /></label>
+          <label><span>尺寸</span><input aria-label={`第 ${index + 1} 行尺寸`} disabled={busy} placeholder="请选择或填写" value={row.dimensions} onChange={(e) => onChange(row, 'dimensions', e.target.value)} /></label>
           <BomAttachmentControl index={index + 1} role="image" asset={row.imageAsset} gallery={[row.imageAsset,row.diagramAsset].filter((asset): asset is BomItemAssetView=>Boolean(asset))} canReuse={Boolean(reuseSource?.items.find(item=>item.projectItemId===Number(row.projectItemId))?.assets.some(asset=>asset.role==='image' && !failures[asset.assetId]))} reuse={row.reuseImage} disabled={busy} previewOnly={previewOnly} onReuse={(value) => onChange(row, 'reuseImage', value)} onUpload={(file) => { void onUpload(row, 'image', file); }} onPreviewChange={onPreviewChange} />
-          <label className="bom-position-field"><span>位置</span><input aria-label={`第 ${index + 1} 行位置`} disabled={busy} value={row.position} onChange={(e) => onChange(row, 'position', e.target.value)} /></label>
+          <label className="bom-position-field"><span>位置</span><input aria-label={`第 ${index + 1} 行位置`} disabled={busy} placeholder="请选择或填写" value={row.position} onChange={(e) => onChange(row, 'position', e.target.value)} /></label>
           <BomAttachmentControl index={index + 1} role="diagram" asset={row.diagramAsset} gallery={[row.imageAsset,row.diagramAsset].filter((asset): asset is BomItemAssetView=>Boolean(asset))} canReuse={Boolean(reuseSource?.items.find(item=>item.projectItemId===Number(row.projectItemId))?.assets.some(asset=>asset.role==='diagram' && !failures[asset.assetId]))} reuse={row.reuseDiagram} disabled={busy} previewOnly={previewOnly} onReuse={(value) => onChange(row, 'reuseDiagram', value)} onUpload={(file) => { void onUpload(row, 'diagram', file); }} onPreviewChange={onPreviewChange} />
-          <label className="bom-change-field"><span>修改明细</span><textarea rows={3} aria-label={`第 ${index + 1} 行修改明细`} disabled={busy} value={row.changeDetails} onChange={(e) => onChange(row, 'changeDetails', e.target.value)} /></label>
-          <label className="bom-notes-field"><span>备注</span><textarea rows={2} aria-label={`第 ${index + 1} 行备注`} disabled={busy} value={row.notes} onChange={(e) => onChange(row, 'notes', e.target.value)} /></label>
+          <label className="bom-change-field"><span>修改明细</span><textarea rows={2} placeholder="填写本次变更内容…" aria-label={`第 ${index + 1} 行修改明细`} disabled={busy} value={row.changeDetails} onChange={(e) => onChange(row, 'changeDetails', e.target.value)} /></label>
+          <label className="bom-notes-field"><span>备注</span><textarea rows={2} placeholder="填写备注…" aria-label={`第 ${index + 1} 行备注`} disabled={busy} value={row.notes} onChange={(e) => onChange(row, 'notes', e.target.value)} /></label>
         </BomEditComparison>
+        <div className="bom-project-actions"><button className="text-button" type="button" disabled={busy} aria-label={`删除 BOM 项目 ${index + 1}`} onClick={() => onDelete(row.clientId)}>移除项目</button></div>
+        </details>
       </article>;
     })}</div>
-    <div className="bom-add-bottom"><button id="bom-add-item" className="secondary-button" type="button" disabled={busy} onClick={onAdd}>添加 BOM 项目</button>{onBulkImport && <button className="secondary-button" type="button" disabled={busy || previewOnly} onClick={onBulkImport}>从图号库批量导入</button>}</div>
+    <div className="bom-add-bottom"><span>项目管理</span><div className="row-actions"><button id="bom-add-item" className="secondary-button" type="button" disabled={busy} onClick={onAdd}><Plus size={16} aria-hidden="true" />添加项目</button>{onBulkImport && <button className="secondary-button" type="button" disabled={busy || previewOnly} onClick={onBulkImport}>从图号库导入</button>}</div></div>
     <div className="bom-save-summary">
       {submitted && !complete && blockers.length > 0 && <div role="status"><strong>请检查 {blockers.length} 处必填项</strong><ul>{blockers.map(text => <li key={text}><button className="text-button" type="button" onClick={() => focusField(fieldIdFor(text))}>{text}</button></li>)}</ul></div>}
       {previewOnly && <p className="muted-text">{simulateConflict ? '模拟保存只返回冲突，不写入任何数据。' : 'Mock：可调整内存草稿；保存、上传及维护操作已禁用。'}</p>}

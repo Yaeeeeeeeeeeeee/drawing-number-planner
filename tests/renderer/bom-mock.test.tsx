@@ -76,7 +76,7 @@ it('shows field-specific blockers without requiring optional material or batch f
   window.history.replaceState(null, '', '/?mock=bom');
   render(<BomPage api={{} as never} />);
   await screen.findByLabelText('第 1 行图号');
-  fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
   expect(screen.queryByText('请选择主类别')).not.toBeInTheDocument();
   fireEvent.blur(screen.getByLabelText('第 9 行主类别'));
   expect(screen.getByLabelText('第 9 行主类别')).toHaveAttribute('aria-invalid','true');

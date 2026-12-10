@@ -4,7 +4,7 @@ import {ProductLinePicker} from '../../components/ProductLinePicker';
 import type {DictionaryItemView,ProductView} from '../../data/client';
 import type {PackagingApi} from '../../data/packaging-client';
 import {BatchProjectActions} from './BatchProjectActions';
-import {changePlanningAppearance,isConfiguredProject,newPlanningGroup,newPlanningProject,planningWhiteKey,whiteColorName,type DraftGroup,type DraftProject} from './planning-workspace-state';
+import {isConfiguredProject,newPlanningGroup,newPlanningProject,planningWhiteKey,whiteColorName,type DraftGroup,type DraftProject} from './planning-workspace-state';
 
 interface ProductsProps {
   mode:PlanningDraftMode;
@@ -12,7 +12,6 @@ interface ProductsProps {
   products:ProductView[];
   appearances:DictionaryItemView[];
   disabled:boolean;
-  preview?:string;
   onChange(next:PlanningDraftInput):void;
 }
 
@@ -26,13 +25,13 @@ function dictionaryOptions(items:DictionaryItemView[]) {
 
 function productRequirements(product:ProductView|undefined,appearanceId:number|undefined) {
   if(!product)return '产品记录不可用';
-  return [product.status!=='active'?'产品已停用':'',!product.brandId?'缺少品牌':'',!product.productSizeId?'缺少品类尺寸':'',!appearanceId?'请选择外观':''].filter(Boolean).join('；');
+  return [product.status!=='active'?'产品已停用':'',!product.brandId?'缺少品牌':'',!product.productSizeId?'缺少品类尺寸':'',!appearanceId?'产品档案缺少外观':''].filter(Boolean).join('；');
 }
 
-export function PlanningProducts({mode,draft,products,appearances,disabled,preview,onChange}:ProductsProps) {
-  const [category,setCategory]=useState(''),[appearance,setAppearance]=useState('');
+export function PlanningProducts({mode,draft,products,appearances,disabled,onChange}:ProductsProps) {
+  const [category,setCategory]=useState('');
   const batch=mode==='batch';
-  const visible=products.filter(product=>product.status==='active'&&(batch||!category||product.productCategory===category));
+  const visible=products.filter(product=>product.status==='active'&&(!category||product.productCategory===category));
   const updateSelection=(ids:number[])=>{
     const groups=ids.flatMap(id=>{
       const existing=draft.groups.find(group=>group.productId===id);
@@ -42,63 +41,24 @@ export function PlanningProducts({mode,draft,products,appearances,disabled,previ
     });
     onChange({...draft,groups,activeProductId:groups.some(group=>group.productId===draft.activeProductId)?draft.activeProductId:groups[0]?.productId});
   };
-  const updateAppearance=(group:DraftGroup,id:number|undefined,versionId?:number) => {
-    onChange({...draft,groups:draft.groups.map(current=>current.productId===group.productId?changePlanningAppearance(current,id,versionId):current)});
-  };
-  const selectedProduct=(group:DraftGroup)=>products.find(item=>item.id===group.productId);
-  const single=draft.groups[0];
-  const singleProduct=single&&selectedProduct(single);
 
   return <fieldset disabled={disabled} className="planning-inputs planning-product-step">
-    <div className="planning-product-columns">
-    <section className="planning-product-choices" aria-label="产品选择">
-    {!batch&&<div className="planning-fields"><label>产品类别<select aria-label="产品类别" value={category} onChange={event=>{
+    <legend className="sr-only">产品资料</legend>
+    <div className="planning-fields"><label>产品类别<select aria-label="产品类别" value={category} onChange={event=>{
       const next=event.target.value;
       setCategory(next);
-      if(next&&single&&singleProduct?.productCategory!==next)updateSelection([]);
-    }}><option value="">全部类别</option>{[...new Set(products.map(product=>product.productCategory))].map(name=><option key={name}>{name}</option>)}</select></label></div>}
-    <ProductLinePicker collapsible products={visible} mode={batch?'multiple':'single'} label={batch?'选择产品型号':'产品型号'} selectedIds={draft.groups.map(group=>group.productId)} onChange={updateSelection} disabled={disabled}/>
-    </section>
-    <section className="planning-product-configuration" aria-label="产品资料配置">
-    {draft.groups.length===0&&<p className="muted-text">请选择产品型号。</p>}
-    {batch&&draft.groups.length>0&&<section className="planning-appearance-editor" aria-label="已选型号外观">
-      <div className="planning-section-title"><h2>已选型号外观</h2><div className="planning-appearance-actions">
-        <label>统一外观<select value={appearance} onChange={event=>setAppearance(event.target.value)}><option value="">请选择</option>{dictionaryOptions(appearances)}</select></label>
-        <button type="button" disabled={!appearance} onClick={()=>onChange({...draft,groups:draft.groups.map(group=>group.appearanceId===Number(appearance)?group:changePlanningAppearance(group,Number(appearance)))})}>应用至已选型号</button>
-      </div></div>
-      <div className="planning-edit-table"><table><thead><tr><th scope="col">型号</th><th scope="col">外观</th><th scope="col">操作</th></tr></thead><tbody>
-        {draft.groups.map(group=>{
-          const product=selectedProduct(group),model=modelName(product,group.productId);
-          const versions=product?.appearanceVersions?.filter(version=>version.appearanceId!=null)??[];
-          const value=group.appearanceVersionId?`version:${group.appearanceVersionId}`:group.appearanceId??'';
-          const issue=productRequirements(product,group.appearanceId??versions.find(version=>version.id===group.appearanceVersionId)?.appearanceId??undefined);
-          return <tr key={group.productId}><th scope="row"><strong>{model}</strong><small>{product?.sku}</small>{issue&&<small className="planning-input-issue">{issue}</small>}</th><td>
-            <select aria-label={`${model} 外观`} value={value} onChange={event=>{
-              const next=event.target.value;
-              if(next.startsWith('version:')){
-                const version=versions.find(item=>`version:${item.id}`===next);
-                if(version)updateAppearance(group,version.appearanceId??undefined,version.id);
-              }else updateAppearance(group,Number(next)||undefined);
-            }}>
-              <option value="">请选择</option>
-              {group.appearanceVersionId&&!versions.some(version=>version.id===group.appearanceVersionId)&&<option value={value}>已保存外观版本 {group.appearanceVersionId}</option>}
-              {!group.appearanceVersionId&&group.appearanceId&&!appearances.some(item=>item.id===group.appearanceId)&&<option value={value}>已保存外观 {group.appearanceId}</option>}
-              {versions.length>0&&<optgroup label="型号外观版本">{versions.map(version=><option key={version.id} value={`version:${version.id}`}>{version.label}</option>)}</optgroup>}
-              {dictionaryOptions(appearances)}
-            </select>
-          </td><td><button type="button" className="text-button" aria-label={`移除 ${model}`} onClick={()=>updateSelection(draft.groups.filter(item=>item.productId!==group.productId).map(item=>item.productId))}>移除</button></td></tr>;
-        })}
-      </tbody></table></div>
-    </section>}
-    {!batch&&single&&<div className="planning-selected-products"><article>
-      <strong>{singleProduct?.brandName} · {modelName(singleProduct,single.productId)}</strong>
-      <dl className="planning-product-facts"><div><dt>SKU</dt><dd>{singleProduct?.sku??'未填写'}</dd></div><div><dt>品牌</dt><dd>{singleProduct?.brandName??'—'}</dd></div><div><dt>品类尺寸</dt><dd>{singleProduct?.productSizeName??'—'}</dd></div></dl>
-      <label>外观<select value={single.appearanceId??''} onChange={event=>updateAppearance(single,Number(event.target.value)||undefined)}><option value="">请选择</option>{dictionaryOptions(appearances)}</select></label>
-      {productRequirements(singleProduct,single.appearanceId)&&<p className="error-banner">{productRequirements(singleProduct,single.appearanceId)}</p>}
-    </article></div>}
-    <p className="planning-empty-preview">图号预览：{preview ?? '暂无候选图号'}</p>
-    </section>
-    </div>
+      if(!batch&&next&&draft.groups.some(group=>products.find(product=>product.id===group.productId)?.productCategory!==next))updateSelection([]);
+    }}><option value="">全部类别</option>{[...new Set(products.map(product=>product.productCategory).filter(Boolean))].map(name=><option key={name}>{name}</option>)}</select></label></div>
+    <ProductLinePicker collapsible products={batch?products.filter(product=>visible.includes(product)||draft.groups.some(group=>group.productId===product.id)):visible} mode={batch?'multiple':'single'} label={batch?'选择产品型号':'产品型号'} selectedIds={draft.groups.map(group=>group.productId)} onChange={updateSelection} disabled={disabled}/>
+    <div className="planning-selected-products">{draft.groups.map(group=>{
+      const product=products.find(item=>item.id===group.productId);
+      const issue=productRequirements(product,group.appearanceId);
+      return <article key={group.productId}>
+        <div className="planning-section-title"><strong>{product?.brandName} · {modelName(product,group.productId)}</strong>{batch&&<button type="button" className="text-button" aria-label={`移除 ${modelName(product,group.productId)}`} onClick={()=>updateSelection(draft.groups.filter(item=>item.productId!==group.productId).map(item=>item.productId))}>移除</button>}</div>
+        <dl className="planning-product-facts"><div><dt>SKU</dt><dd>{product?.sku??'未填写'}</dd></div><div><dt>品牌</dt><dd>{product?.brandName??'—'}</dd></div><div><dt>品类尺寸</dt><dd>{product?.productSizeName??'—'}</dd></div><div><dt>外观</dt><dd>{appearances.find(item=>item.id===group.appearanceId)?.name??'—'}</dd></div></dl>
+        {issue&&<p className="error-banner">{issue}</p>}
+      </article>;
+    })}</div>
   </fieldset>;
 }
 

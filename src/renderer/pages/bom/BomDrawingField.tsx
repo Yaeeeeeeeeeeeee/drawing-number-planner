@@ -22,7 +22,7 @@ export function BomDrawingField({ row, index, selected, busy, drawingError, onBl
       : drawingError ? '请选择图号' : '';
   return <div className="bom-code-field">
     <div className="bom-drawing-pick">
-      <label><span>查找图号或项目</span><input type="search" aria-label={`第 ${index} 行查找图号或项目`} disabled={busy || !row.projectItemId}
+      <label><span>查找图号</span><input type="search" placeholder="搜索图号…" aria-label={`第 ${index} 行查找图号或项目`} disabled={busy || !row.projectItemId}
         value={search} onChange={event => setSearch(event.target.value)} /></label>
       <label><span>图号 <span aria-hidden="true" className="bom-required">*</span></span>
         <select id={`${row.clientId}-drawing`} aria-required="true" aria-invalid={error ? true : undefined}

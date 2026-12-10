@@ -198,3 +198,14 @@
   .planning-product-columns { grid-template-columns: minmax(0, 1fr); }
   .planning-product-columns > section { max-block-size: none; overflow: visible; }
 }
+
+.planning-combined {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: clamp(16px, 3vw, 36px);
+}
+.planning-combined > section { min-width: 0; }
+.planning-combined .planning-product-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.planning-combined .planning-product-facts dd { overflow-wrap: anywhere; }
+.planning-inline-preview { display: grid; gap: 6px; margin-top: 12px; overflow-wrap: anywhere; }
+.planning-workbench-layout.compact .planning-combined { grid-template-columns: minmax(0, 1fr); }

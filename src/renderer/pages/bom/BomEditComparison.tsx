@@ -34,7 +34,7 @@ export function BomEditComparison({ index, original, mainCategories, projects, c
     { name: '图片与变更信息', indexes: [6, 8, 9, 10] },
   ];
   return <div className="bom-compact-editor">
-    <div className="bom-editor-heading"><strong>本次编辑</strong>{original && <button type="button" className="text-button" onClick={()=>setOpen(true)}>修改前数据</button>}</div>
+    {original && <div className="bom-editor-heading"><button type="button" className="text-button" onClick={()=>setOpen(true)}>修改前数据</button></div>}
     {sections.map(section => <section key={section.name} className="bom-editor-section" aria-label={section.name}>
       <h4>{section.name}</h4>
       <div className="bom-compact-fields">{section.indexes.map(fieldIndex => <div

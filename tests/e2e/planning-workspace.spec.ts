@@ -47,7 +47,7 @@ test('real saved white identity is shared without occupation; explicit confirmat
     const checked=service.preview(input),baseline=service.reserve({...input,rows:[{...input.rows[0],expectedFullCode:checked.rows[0].fullCode}]})[0];
     await page.setViewportSize({width:1920,height:1080});await planning(page);
     await page.getByRole('radio',{name:/T40/}).check();
-    await page.getByRole('button',{name:'下一步',exact:true}).click();await fields(page,f.main.id,f.label.id,f.black.id);
+    await fields(page,f.main.id,f.label.id,f.black.id);
     // Restore a valid older draft without the later optional sharing flag. The
     // checked default in the UI must be sent explicitly to the real service.
     const drafts=new PlanningDraftStore(join(f.data,'planning-drafts.json'));
@@ -77,7 +77,7 @@ test('batch imports a real template, repairs failed rows and restores a legacy d
     const template=new PackagingCatalogService(f.db,f.data).uploadTemplate({name:'面板模板',mainCategoryId:f.main.id,projectItemId:f.panel.id,brandIds:[],productIds:[],fields:[{objectName:'图号',sourceKey:'drawingNumber',required:true}],requiredFonts:[],status:'active'},{fileName:'panel.ait',buffer:Buffer.from('Isolated template fixture')});
     await page.setViewportSize({width:1920,height:1080});await planning(page);
     await page.getByRole('radio',{name:/T40/}).check();
-    await page.getByRole('button',{name:'下一步',exact:true}).click();await fields(page,f.main.id,f.label.id,f.white.id);
+    await fields(page,f.main.id,f.label.id,f.white.id);
     await expect(page.getByText('草稿已保存',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'批量规划',exact:true}).click();
     const chooser=page.getByRole('group',{name:'选择产品型号',exact:true});
@@ -91,7 +91,7 @@ test('batch imports a real template, repairs failed rows and restores a legacy d
     await expect(chooser.getByRole('group',{name:'洗碗机',exact:true}).getByRole('checkbox',{name:/T40/})).toBeChecked();
     mkdirSync(evidence,{recursive:true});
     await page.screenshot({path:join(evidence,'p1-batch-product-line-picker-1920.png'),fullPage:true});
-    await page.getByRole('button',{name:'下一步',exact:true}).click();await fields(page,f.main.id,f.label.id,f.white.id);
+    await fields(page,f.main.id,f.label.id,f.white.id);
     await page.getByRole('tab',{name:/T60/}).click();
     await page.getByRole('button',{name:'从包材模板导入',exact:true}).click();
     await page.getByRole('combobox',{name:'包材模板',exact:true}).selectOption(String(template.id));
