@@ -8,7 +8,24 @@ import { ProductService } from '../../src/core/products/product-service.js';
 export const samplePdfPath = '冰柜/测试型号（白色）/03.定稿/01.20261211/测试 图号.pdf';
 const attachment = 'BOM附件/测试型号（白色）/示意图.png';
 const manualName = '手动 二维码（测试）.pdf';
-const pdf = Buffer.from('%PDF-1.4\n% Synthetic export fixture\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\ntrailer\n<< /Root 1 0 R /Size 3 >>\n%%EOF\n');
+function fixturePdf(padding = 0): Buffer {
+  const stream = 'q\nQ\n';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
+  ];
+  let body = '%PDF-1.4\n';
+  const offsets = ['0000000000 65535 f \n'];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(`${String(body.length).padStart(10, '0')} 00000 n \n`);
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  body += ('%' + ' '.repeat(78) + '\n').repeat(Math.floor(padding / 80));
+  return Buffer.from(`${body}xref\n0 5\n${offsets.join('')}trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n${body.length}\n%%EOF\n`);
+}
+const pdf = fixturePdf();
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lZ0AAAAASUVORK5CYII=', 'base64');
 const hash = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
 const now = '2026-12-11T12:00:00Z';
@@ -16,7 +33,7 @@ const now = '2026-12-11T12:00:00Z';
 export function populateWebExportFixture(db: PlannerDatabase, temporary: string, options: { missing?: boolean; large?: boolean; hostileIndex?: boolean } = {}) {
   const workspaceRoot = join(temporary, 'mock-materials');
   const write = (file: string, data: Buffer | string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, data); };
-  const pdfBytes = options.large ? Buffer.concat([pdf, Buffer.alloc(12 * 1024 * 1024, 37)]) : pdf;
+  const pdfBytes = options.large ? fixturePdf(12 * 1024 * 1024) : pdf;
   write(join(workspaceRoot, samplePdfPath), pdfBytes);
   write(join(workspaceRoot, attachment), png);
   const manualFile = join(temporary, 'local-manual', manualName);

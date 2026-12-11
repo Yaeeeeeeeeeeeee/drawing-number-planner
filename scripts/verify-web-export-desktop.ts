@@ -56,7 +56,7 @@ try {
   if (await page.getByRole('region', { name: '导出进度' }).isVisible()) {
     await page.screenshot({ path: join(output, '03-export-progress.png') });
   }
-  await expect(page.getByRole('heading', { name: '数据包已生成', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('region', { name: '导出结果' }).getByText('数据包已生成', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('30 / 71', { exact: true })).toBeVisible();
   await expect(page.getByText('4 / 0', { exact: true })).toBeVisible();
   await expect(page.getByText(destination, { exact: true })).toBeVisible();
