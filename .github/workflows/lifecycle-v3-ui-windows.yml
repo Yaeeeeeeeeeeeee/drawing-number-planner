@@ -1,12 +1,12 @@
 name: Lifecycle V3 UI Windows installer
 on:
   push:
-    branches: [codex/lifecycle-v3-ui-release, codex/desktop-ui-v1.8.0, codex/planner-unified-flow-01]
+    branches: [codex/lifecycle-v3-ui-release, codex/desktop-ui-v1.8.0, codex/planner-unified-flow-01, codex/release-v1.8.1]
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  PLANNER_ACCEPTANCE_REVISION: ${{ github.sha }}
+  PLANNER_ACCEPTANCE_REVISION: ${{ github.ref == 'refs/heads/codex/release-v1.8.1' && '74d0ee58f9cf027498c38487db2959a3c075aefc' || github.sha }}
 jobs:
   package-and-verify:
     runs-on: windows-latest
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.PLANNER_ACCEPTANCE_REVISION }}
           path: app-source
           fetch-depth: 0
           persist-credentials: false
@@ -112,3 +112,48 @@ jobs:
           name: lifecycle-ui-windows-setup-${{ github.sha }}
           path: installer/*.exe
           if-no-files-found: error
+
+  upload-v181-release-draft:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/release-v1.8.1'
+    needs: package-and-verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifecycle-ui-windows-setup-${{ github.sha }}
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifecycle-ui-windows-evidence-${{ github.sha }}
+          path: evidence
+      - name: Check installed installer and upload it to the pinned draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source_name=DrawingNumberPlanner-1.8.1-Desktop-Candidate-74d0ee5-Windows-x64-Setup.exe
+          revision=74d0ee58f9cf027498c38487db2959a3c075aefc
+          test "$PLANNER_ACCEPTANCE_REVISION" = "$revision"
+          test "$(jq -r .revision evidence/installed-file-hash-verification.json)" = "$revision"
+          test "$(gh release view v1.8.1 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v1.8.1 --json targetCommitish --jq .targetCommitish)" = "$revision"
+          (cd installer && sha256sum -c ../evidence/SHA256SUMS.txt)
+          test -s "installer/$source_name"
+          mkdir release-assets
+          mv "installer/$source_name" release-assets/DrawingNumberPlanner-1.8.1-Windows-x64-Setup.exe
+          cp docs/releases/v1.8.1-acceptance.md release-assets/Acceptance-Report.md
+          (
+            cd evidence
+            zip -qr ../release-assets/DrawingNumberPlanner-1.8.1-Evidence.zip .
+          )
+          (
+            cd release-assets
+            sha256sum ./*.exe ./*.zip ./*.md | sed 's@  \./@  @' > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+          gh release upload v1.8.1 release-assets/*
