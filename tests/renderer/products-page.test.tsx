@@ -1,7 +1,19 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ProductsPage } from '../../src/renderer/pages/ProductsPage';
+
+// jsdom has no modal methods. Playwright covers native focus, Escape and backdrop.
+beforeAll(() => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; this.dispatchEvent(new Event('close')); } },
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+});
 
 describe('ProductsPage', () => {
   it('summarizes only existing applicable QR records and opens the selected QR detail', async () => {
@@ -200,15 +212,19 @@ describe('ProductsPage', () => {
       listProducts: vi.fn().mockResolvedValue([]),
       listQrCodes: vi.fn().mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [inactiveManual] }),
       listHistoricalProductCandidates: vi.fn().mockResolvedValue([candidate]),
-      confirmHistoricalProductCandidate: vi.fn().mockResolvedValue({ product: created, linkedHistoricalCount: 4 }),
+      confirmHistoricalProductCandidate: vi.fn(async () => {
+        api.listProducts.mockResolvedValue([created]);
+        api.listHistoricalProductCandidates.mockResolvedValue([]);
+        return { product: created, linkedHistoricalCount: 4 };
+      }),
       listDictionaries: vi.fn((type: keyof typeof dictionaries) => Promise.resolve(dictionaries[type])),
       createProduct: vi.fn(), updateProduct: vi.fn(), deactivateProduct: vi.fn(),
     };
     render(<ProductsPage api={api as never} />);
     await screen.findByText('还没有产品档案');
-    expect(screen.queryByText('SKDZU070JP')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '识别历史产品' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '识别历史产品' }));
+    fireEvent.click(screen.getByRole('button', { name: /^识别历史产品/ }));
     expect(await screen.findByText('SKDZU070JP')).toBeVisible();
     expect(screen.getByText('4 个历史图号')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '确认建立 ZU70SD' }));
@@ -222,8 +238,8 @@ describe('ProductsPage', () => {
       productCategory: candidate.productCategory, sku: candidate.sku, model: candidate.model,
       brandId: 1, productSizeId: 2, defaultAppearanceId: 3,
     }));
-    expect(await screen.findByText('已建立 ZU70SD，并关联 4 个历史图号。')).toBeVisible();
-    expect(screen.getByRole('button', {name:'编辑 ZU70SD'})).toBeVisible();
+    expect(await screen.findByText('已建立 ZU70SD，关联 4 个历史图号。')).toBeVisible();
+    expect(await screen.findByRole('button', { name: '编辑 ZU70SD' })).toBeVisible();
     await screen.findByRole('button', { name: '说明书 · 已停用' });
     expect(screen.getByRole('button', { name: '说明书 · 已停用' })).toBeVisible();
     expect(api.listQrCodes).toHaveBeenLastCalledWith({ productId: created.id });
@@ -240,8 +256,8 @@ describe('ProductsPage', () => {
     };
     render(<ProductsPage api={api as never} />);
     await screen.findByText('还没有产品档案');
-    fireEvent.click(screen.getByRole('button', { name: '识别历史产品' }));
-    expect(await screen.findByText('目录信息有歧义，请先人工整理或补充确认')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^识别历史产品/ }));
+    expect(await screen.findByText('同一 SKU 对应多个历史目录。')).toBeVisible();
     expect(screen.queryByRole('button', { name: '确认建立 A' })).not.toBeInTheDocument();
   });
 });

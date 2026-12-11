@@ -1,5 +1,5 @@
 import {QrCodesPage,type ProductQrWorkspace} from './QrCodesPage';
-import {ChevronDown,ChevronRight} from 'lucide-react';
+import {ChevronDown,ChevronRight,RotateCcw} from 'lucide-react';
 import {isQrPurposeApplicable} from '../../core/qr/qr-applicability';
 import './v4-page-tables.css';
 import { ProductAppearancePanel, type ProductVersionTarget } from './products/ProductAppearancePanel';
@@ -11,9 +11,13 @@ import { useModalFocus } from '../components/useModalFocus';
 import { PageHeader } from '../components/PageHeader';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import type { DictionaryItemView, HistoricalProductCandidateView, PlannerApi, ProductQrCodeView, ProductView } from '../data/client';
+import type { ConfirmHistoricalProductCandidateView, DictionaryItemView, HistoricalProductCandidateView, PlannerApi, ProductQrCodeView, ProductView } from '../data/client';
 import { ProductCleanupPanel } from '../components/ProductCleanupPanel';
 import { DataTable } from '../components/DataTable';
+import { resetTableLayouts, useHasResizedTable } from '../components/useTableLayout';
+import { HistoricalProductsDrawer } from './products/HistoricalProductsDrawer';
+import { PRODUCTS_TABLE, PRODUCT_PURPOSES_TABLE } from './products/product-table-layout';
+import './products/product-archive.css';
 import { QueryFeedback, type QueryState } from '../components/QueryFeedback';
 import { EmptyState } from '../components/EmptyState';
 import { isProductsMockEnabled } from './products/products-mock';
@@ -21,7 +25,6 @@ import { ProductsMockPage } from './products/ProductsMockPage';
 import { ProductBomRoundtripMock } from './products/ProductBomRoundtripMock';
 
 const blank = { sku: '', model: '', productCategory: '', brandId: '', productSizeId: '', defaultAppearanceId: '', referenceProductId: '' };
-const blankHistorical = { brandId: '', productSizeId: '', defaultAppearanceId: '' };
 const sameCandidate = (left: HistoricalProductCandidateView, right: HistoricalProductCandidateView) =>
   left.productCategory === right.productCategory && left.sku === right.sku && left.model === right.model;
 
@@ -53,6 +56,11 @@ function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<number>();
+  const [highlightedId, setHighlightedId] = useState<number>();
+  const mainResized = useHasResizedTable(PRODUCTS_TABLE);
+  const purposesResized = useHasResizedTable(PRODUCT_PURPOSES_TABLE);
+  const layoutChanged = mainResized || purposesResized;
+  const historyButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const closeEditor = () => { setEditorOpen(false); setCleanupId(null); };
@@ -90,9 +98,35 @@ function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:
   const [historicalOpen, setHistoricalOpen] = useState(false);
   const [historicalLoading, setHistoricalLoading] = useState(false);
   const [historicalCandidates, setHistoricalCandidates] = useState<HistoricalProductCandidateView[]>([]);
-  const [selectedCandidate, setSelectedCandidate] = useState<HistoricalProductCandidateView | null>(null);
-  const [historicalForm, setHistoricalForm] = useState(blankHistorical);
-  const [historicalMessage, setHistoricalMessage] = useState('');
+  const [historicalError, setHistoricalError] = useState('');
+  const historicalGeneration = useRef(0);
+  const manualCandidate = useRef(false);
+  const refreshCandidates = async () => {
+    if (typeof api.listHistoricalProductCandidates !== 'function') return;
+    const generation = ++historicalGeneration.current;
+    setHistoricalLoading(true);
+    setHistoricalError('');
+    try {
+      const candidates = await api.listHistoricalProductCandidates();
+      if (generation === historicalGeneration.current) setHistoricalCandidates(candidates);
+    } catch (reason) {
+      if (generation === historicalGeneration.current) {
+        setHistoricalError(reason instanceof Error ? reason.message : '历史产品候选加载失败');
+      }
+    } finally {
+      if (generation === historicalGeneration.current) setHistoricalLoading(false);
+    }
+  };
+  useEffect(() => {
+    if (active) void refreshCandidates();
+    else setHistoricalOpen(false);
+    return () => { historicalGeneration.current++; };
+  }, [active, api]);
+  useEffect(() => {
+    if (highlightedId === undefined) return;
+    const timeout = window.setTimeout(() => setHighlightedId(undefined), 2400);
+    return () => window.clearTimeout(timeout);
+  }, [highlightedId]);
   const [qrCodes, setQrCodes] = useState<ProductQrCodeView[]>([]);
 
   const load = async (filters: Record<string, string | number> = { status: 'all' }) => {
@@ -169,7 +203,12 @@ function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:
   };
 
   const set = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const openCreate = (button: HTMLButtonElement) => { opener.current = button; setError(''); setEditingId(null); setForm(blank); setEditorOpen(true); void refreshDictionaries(); };
+  const openCreate = (button: HTMLButtonElement, prefill?: Pick<typeof blank, 'sku' | 'productCategory'>) => {
+    opener.current = button;
+    manualCandidate.current = Boolean(prefill);
+    setError(''); setEditingId(null); setForm({ ...blank, ...prefill }); setEditorOpen(true);
+    void refreshDictionaries();
+  };
   const openEdit = (item: ProductView, button: HTMLButtonElement) => {
     opener.current = button; setSelectedId(item.id); setError('');
     setCleanupId(null);
@@ -193,6 +232,12 @@ function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:
         : [...current, product];
       setItems(replace); setAllProducts(replace); setEditorOpen(false);
       if (!editingId) {
+        if (manualCandidate.current) {
+          setHighlightedId(product.id);
+          void load(queriedFilters);
+          void refreshCandidates();
+          qrWorkspace?.refresh();
+        }
         try { await refreshProductQrCodes(product.id); }
         catch { setError('产品已保存，但二维码摘要暂时未能更新。'); }
       }
@@ -218,34 +263,31 @@ function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:
     setAllProducts((current) => current.filter((item) => item.id !== id));
     setQrCodes((current) => current.filter((code) => code.productId !== id)); setCleanupId(null);
   };
-  const openHistoricalCandidates = async () => {
+  const openHistoricalCandidates = () => {
+    setHistoricalOpen(true);
+    void refreshCandidates();
     void refreshDictionaries();
-    setHistoricalOpen(true); setHistoricalLoading(true); setHistoricalMessage(''); setSelectedCandidate(null);
-    try { setHistoricalCandidates(await api.listHistoricalProductCandidates()); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : '历史产品候选加载失败'); }
-    finally { setHistoricalLoading(false); }
   };
-  const chooseHistoricalCandidate = (candidate: HistoricalProductCandidateView) => {
-    setSelectedCandidate(candidate); setHistoricalForm(blankHistorical); setHistoricalMessage('');
+  const openManualCandidate = (candidate: HistoricalProductCandidateView) => {
+    setHistoricalOpen(false);
+    if (!historyButton.current) return;
+    const categoryAgrees = historicalCandidates.every(item =>
+      item.sku.toLowerCase() !== candidate.sku.toLowerCase() || item.productCategory === candidate.productCategory);
+    openCreate(historyButton.current, { sku: candidate.sku, productCategory: categoryAgrees ? candidate.productCategory : '' });
   };
-  const confirmHistoricalCandidate = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedCandidate || dictionaryError) return;
-    setError(''); setHistoricalMessage('');
-    try {
-      const result = await api.confirmHistoricalProductCandidate({
-        productCategory: selectedCandidate.productCategory, sku: selectedCandidate.sku, model: selectedCandidate.model,
-        brandId: Number(historicalForm.brandId), productSizeId: Number(historicalForm.productSizeId),
-        defaultAppearanceId: Number(historicalForm.defaultAppearanceId),
-      });
-      setItems((current) => [...current, result.product]);
-      setAllProducts((current) => [...current, result.product]);
-      try { await refreshProductQrCodes(result.product.id); }
-      catch { setError('产品已建立，但二维码摘要暂时未能更新。'); }
-      setHistoricalCandidates((current) => current.filter((candidate) => !sameCandidate(candidate, selectedCandidate)));
-      setHistoricalMessage(`已建立 ${result.product.model}，并关联 ${result.linkedHistoricalCount} 个历史图号。`);
-      setSelectedCandidate(null); setHistoricalForm(blankHistorical);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : '历史产品确认失败'); }
+  const confirmHistoricalCandidate = async (candidate: HistoricalProductCandidateView,
+    fields: Pick<ConfirmHistoricalProductCandidateView, 'brandId' | 'productSizeId' | 'defaultAppearanceId'>) => {
+    const result = await api.confirmHistoricalProductCandidate({
+      productCategory: candidate.productCategory, sku: candidate.sku, model: candidate.model, ...fields,
+    });
+    setAllProducts(current => [...current, result.product]);
+    setHighlightedId(result.product.id);
+    setHistoricalCandidates(current => current.filter(item => !sameCandidate(item, candidate)));
+    void load(queriedFilters);
+    void refreshCandidates();
+    qrWorkspace?.refresh();
+    void refreshProductQrCodes(result.product.id).catch(() => setError('产品已建立，但二维码摘要暂时未能更新。'));
+    return result.linkedHistoricalCount;
   };
   const editingProduct = items.find(item => item.id === editingId) ?? allProducts.find(item => item.id === editingId);
   const historicalOption = (options: DictionaryItemView[], id: number | null | undefined, name: string | null | undefined) =>
@@ -287,7 +329,20 @@ function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:
   return <section ref={root} className={`page-surface page-enter products-integrated products-compact${qrWorkspace?' qr-manual-page products-with-qr':''}`}>
     <div className="page-sticky-controls">
     <PageHeader title="产品档案" description="产品档案是图号、BOM 与 PDF 记录共用的产品身份来源。">
-      <div className="header-actions"><button className="secondary-button" onClick={() => void openHistoricalCandidates()} type="button">识别历史产品</button><button className="primary-button product-create" onClick={event => openCreate(event.currentTarget)} type="button">新建产品</button></div>
+      <div className="header-actions product-archive-actions">
+        <button className="text-button table-layout-reset product-layout-reset" type="button"
+          style={{ visibility: layoutChanged ? 'visible' : 'hidden' }}
+          onClick={() => {
+            resetTableLayouts(PRODUCTS_TABLE);
+            resetTableLayouts(PRODUCT_PURPOSES_TABLE);
+            historyButton.current?.focus();
+          }}><RotateCcw size={14} aria-hidden="true"/>恢复默认表格布局</button>
+        <button ref={historyButton} className="secondary-button historical-products-trigger" onClick={openHistoricalCandidates}
+          type="button" aria-haspopup="dialog" aria-expanded={historicalOpen}>识别历史产品
+          {historicalCandidates.length > 0 && <span className="historical-products-count">{historicalCandidates.length}</span>}
+        </button>
+        <button className="primary-button product-create" onClick={event => openCreate(event.currentTarget)} type="button">新建产品</button>
+      </div>
     </PageHeader>
     <form className="filter-bar" onSubmit={(event) => { event.preventDefault(); setAppliedQr({purpose:purposeFilter,status:qrStatus}); scroll.current = { table: 0, left: 0, workspace: 0 }; void load({ search, status, ...(brandFilter ? { brandId: Number(brandFilter) } : {}), ...(categoryFilter ? { productCategory: categoryFilter } : {}) }); }}>
       <label><span>SKU / 型号</span><input aria-label="搜索产品" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
@@ -314,33 +369,17 @@ function ProductsWorkspace({api,onOpenVersion,onOpenQr,active=true,qrWorkspace}:
     <div className="page-query-feedback"><QueryFeedback state={queryState} error={queryError} onRetry={() => initialLoaded ? void load(queriedFilters) : loadInitial()}/></div>
     </div>
     {!editorOpen && dictionaryFeedback}
-    {historicalOpen && <section className="historical-product-panel panel-enter" aria-label="历史产品候选">
-      <div className="historical-product-heading"><div><p className="eyebrow">LIBRARY CANDIDATES</p><h2>从资料库识别历史产品</h2><p>这里只列出目录信息完整的候选。系统不会自动建档，确认前请核对 SKU、型号和产品类别。</p></div><button className="text-button" onClick={() => { setHistoricalOpen(false); setSelectedCandidate(null); }} type="button">关闭</button></div>
-      {historicalLoading ? <p className="muted-text">正在读取候选…</p> : historicalCandidates.length === 0
-        ? <p className="muted-text">没有可确认的历史产品候选。</p>
-        : <div className="historical-candidate-list">{historicalCandidates.map((candidate) => <article key={`${candidate.productCategory}\u0000${candidate.sku}\u0000${candidate.model}`} className="historical-candidate-card">
-          <div className="historical-candidate-summary">
-          <div><strong>{candidate.sku}</strong><span>{candidate.model} · {candidate.productCategory}</span><small>{candidate.historicalDrawingCount} 个历史图号</small></div>
-          {candidate.ambiguous ? <p className="candidate-warning">目录信息有歧义，请先人工整理或补充确认</p>
-            : <button className="secondary-button historical-candidate-trigger" type="button" onClick={() => chooseHistoricalCandidate(candidate)}>确认建立 {candidate.model}</button>}
-          </div>
-          {selectedCandidate && sameCandidate(candidate, selectedCandidate) && <form className="historical-confirm-form panel-enter" onSubmit={confirmHistoricalCandidate}>
-            <div><p className="eyebrow">MANUAL CONFIRMATION</p><h3>{selectedCandidate.sku} · {selectedCandidate.model}</h3><p>确认后将建立正式产品档案，并仅关联这个目录组合对应的历史图号。</p></div>
-            <label><span>品牌</span><select aria-label="历史产品品牌" value={historicalForm.brandId} onChange={(event) => setHistoricalForm((current) => ({ ...current, brandId: event.target.value }))} required><option value="">请选择</option>{brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <label><span>品类尺寸</span><select aria-label="历史产品品类尺寸" value={historicalForm.productSizeId} onChange={(event) => setHistoricalForm((current) => ({ ...current, productSizeId: event.target.value }))} required><option value="">请选择</option>{sizes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <label><span>默认外观</span><select aria-label="历史产品默认外观" value={historicalForm.defaultAppearanceId} onChange={(event) => setHistoricalForm((current) => ({ ...current, defaultAppearanceId: event.target.value }))} required><option value="">请选择</option>{appearances.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <div className="historical-confirm-actions"><button type="button" onClick={() => setSelectedCandidate(null)}>取消</button><button type="submit" disabled={Boolean(dictionaryError) || !historicalForm.brandId || !historicalForm.productSizeId || !historicalForm.defaultAppearanceId}>确认建立产品档案</button></div>
-          </form>}
-        </article>)}</div>}
-      {historicalMessage && <p className="success-banner">{historicalMessage}</p>}
-    </section>}
+    <HistoricalProductsDrawer open={historicalOpen && active} items={historicalCandidates} loading={historicalLoading}
+      loadError={historicalError} dictionaries={[brands, sizes, appearances]} dictionaryError={dictionaryError}
+      onClose={() => setHistoricalOpen(false)} onRetry={() => void refreshCandidates()}
+      onRetryDictionaries={() => void refreshDictionaries()} onConfirm={confirmHistoricalCandidate} onManual={openManualCandidate}/>
     {!editorOpen && error && <p className="error-banner">{error}</p>}
     {visibleItems.length === 0 ? queryState !== 'ready' ? null : <EmptyState title={appliedQr.purpose || appliedQr.status || Object.entries(queriedFilters).some(([key,value]) => key === 'status' ? value !== 'all' : Boolean(value)) ? '没有符合筛选条件的产品' : '还没有产品档案'} description="先完成编码字典，再创建首个产品型号。" symbol="品" /> :
-      <><DataTable tableId="products.archive" selectedRowId={selectedId} onRowClick={item => setSelectedId(item.id)} fillViewport virtualize virtualKey={JSON.stringify([queriedFilters,appliedQr])} items={visibleItems} renderExpandedRow={item=>expanded.has(item.id)?qrWorkspace?.details(item):null} columns={[
-        { key: 'sku', label: 'SKU', width:210, minWidth:130, align:'center', render:item=>qrWorkspace ? <button type="button" className="text-button qr-expand"
+      <><DataTable tableId={PRODUCTS_TABLE} showLayoutTools={false} resetOnHeaderContextMenu={false} highlightedRowId={highlightedId} selectedRowId={selectedId} onRowClick={item => setSelectedId(item.id)} fillViewport virtualize virtualKey={JSON.stringify([queriedFilters,appliedQr])} items={visibleItems} renderExpandedRow={item=>expanded.has(item.id)?qrWorkspace?.details(item):null} columns={[
+        { key: 'sku', label: 'SKU', width:210, minWidth:130, align:'center', render:item=>qrWorkspace ? <button type="button" className="text-button qr-expand product-sku-expand"
           aria-expanded={expanded.has(item.id)} aria-label={`${expanded.has(item.id)?'收起':'展开'} ${item.model} 的二维码用途`}
           onClick={()=>setProductExpanded(item.id,!expanded.has(item.id))}>
-          {expanded.has(item.id)?<ChevronDown size={18} aria-hidden="true"/>:<ChevronRight size={18} aria-hidden="true"/>}
+          <span className="product-sku-arrow" aria-hidden="true">{expanded.has(item.id)?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</span>
           <strong title={item.sku??undefined}>{item.sku??'待补录'}</strong>
         </button> : <strong title={item.sku??undefined}>{item.sku??'待补录'}</strong> },
         { key: 'model', label: '型号', width:170, minWidth:130, align:'center', render: item => <span className="product-model" title={item.model}><span>{item.model.slice(0, -6)}</span><span>{item.model.slice(-6)}</span></span> },
