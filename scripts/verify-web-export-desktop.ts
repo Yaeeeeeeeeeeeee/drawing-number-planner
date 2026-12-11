@@ -1,5 +1,6 @@
 // Isolated Electron acceptance. The OS Save dialog is replaced only by a test selection.
 import { _electron, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -62,10 +63,7 @@ try {
   await expect(page.getByText(destination, { exact: true })).toBeVisible();
   await page.screenshot({ path: join(output, '02-export-result.png') });
   await page.getByRole('button', { name: '打开所在目录' }).click();
-  await expect.poll(() => app!.evaluate(async (_electron, file) => {
-    const fs = await import('node:fs/promises');
-    return fs.readFile(file, 'utf8').catch(() => '');
-  }, join(root, 'show.txt'))).toBe(destination);
+  await expect.poll(() => readFile(join(root, 'show.txt'), 'utf8').catch(() => '')).toBe(destination);
   console.log(JSON.stringify({ result: 'passed', platform: process.platform, zip: basename(destination),
     nativeApplication: true, saveDialogSelection: 'test-controlled', showInDirectory: 'test-spy' }));
 } finally {
