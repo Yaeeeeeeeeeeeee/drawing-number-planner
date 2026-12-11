@@ -1,15 +1,15 @@
 {
-  "updatedAt": "2026-12-11T05:49:16+00:00",
-  "branch": "codex/pa-ui-20261211-01",
-  "lastCommit": "4540b2ea8dabcbe1c35687c9fdcff2a6b57d9e4e",
-  "execution": "产品档案 PA-UI-20261211-01，V1.8.1 候选源码，Schema 30。",
-  "current": "完成历史产品抽屉、产品档案表格联动和项目规则更新。",
-  "recent": "在隔离 Fastify、SQLite 和 Chromium 验证待确认及歧义建档、列宽共享与恢复。",
-  "next": "等待本专项验收。若批准只读明细接口，再接入原始目录和逐条图号。",
+  "updatedAt": "2026-12-11T06:52:41+00:00",
+  "branch": "codex/web-desktop-export-01",
+  "lastCommit": "74d0ee58f9cf027498c38487db2959a3c075aefc",
+  "execution": "WEB-DESKTOP-EXPORT-01，V1.8.1 独立候选，Schema 30。",
+  "current": "完成桌面 Web 试用数据包本地导出及 Windows x64 候选构建。",
+  "recent": "模拟包独立解压并验证 71 张表及 5 项载荷。安装包在 Wine 安装并校验 358 个文件。",
+  "next": "由用户在 Windows 隔离环境实际验收。D04 Web 导入另行验证。",
   "blockers": [
-    "候选接口未返回原始目录及图号明细，需要单独批准只读接口。"
+    "Windows 真机及 D04 Web 实际导入尚未验证。"
   ],
-  "tests": "317 项相关 Vitest 通过，Chromium 隔离专项 2 项、二维码回归 1 项及诊断 2 项通过。原产品编辑测试的 53px 断言在基线和本轮均实测 54px。Typecheck 和 Build 通过。",
+  "tests": "273 项相关 Vitest 回归通过。Linux Electron 实际导出、Typecheck、正式构建和 Wine 安装检查通过。",
   "completionRule": "仅功能实现且对应验收测试通过才记为已完成；未完成项保持真实剩余工作。",
   "items": [
     {
@@ -1049,6 +1049,10 @@
     "decisions": "both answered and implemented"
   },
   "taskLog": [
+    {
+      "at": "2026-12-11T06:52:41+00:00",
+      "message": "WEB-DESKTOP-EXPORT-01 在隔离数据验证 SQLite 快照、资料清单、取消和 ZIP 校验，未接触正式资料。"
+    },
     {
       "at": "2026-12-11T05:49:16+00:00",
       "message": "PA-UI-20261211-01 完成产品档案历史识别抽屉、主子表布局与规则更新。保留现有后端契约；真实明细字段待批准。"
