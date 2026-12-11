@@ -1,3 +1,6 @@
+import { exportWebTrialPackage } from '../core/web-export/web-trial-export.js';
+import { WEB_EXPORT_KIND } from '../core/web-export/web-export-types.js';
+import type { LocalTaskView } from '../core/tasks/task-types.js';
 import { AitSelections } from '../core/packaging/ait-selections.js';
 import {registerPackagingTemplateInspectionRoutes} from './routes/packaging-template-inspection.js';
 import { createHash } from 'node:crypto';
@@ -79,6 +82,7 @@ export interface RunningServer {
   setOutboundOutputRoot(path: string): string;
   resolveOutboundPackagePath(id: unknown, partNumber?: unknown): string;
   prepareDatabaseSwitch(): Promise<void>;
+  webExportAction(action: string, input?: string, desktopAppVersion?: string): LocalTaskView | null;
   close(): Promise<void>;
 }
 
@@ -170,6 +174,13 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     const indexedPdfResolver = new IndexedPdfResolver(fileRepository, workspaceSettings);
     const qrRepository = new QrRepository(database);
     const tasks = new TaskRegistry();
+    // Private desktop export uses its own registry, outside /api/tasks.
+    const webExports = new TaskRegistry({ maxRetained: 5 });
+    const activeExports = () => webExports.list().filter(task => ['queued', 'running', 'finalizing'].includes(task.status));
+    webExports.register(WEB_EXPORT_KIND, (payload, context) => {
+      const { destination, desktopAppVersion } = payload as { destination: string; desktopAppVersion: string };
+      return exportWebTrialPackage({ database, workspaceRoot: workspaceSettings.get().workspaceRoot, destination, desktopAppVersion }, context);
+    });
     registerDictionaryRoutes(server, new DictionaryService(database));
     registerProductRoutes(server, new ProductService(database), new ProductCleanupService(database,
       () => tasks.list().some((task) => ['queued', 'running', 'finalizing'].includes(task.status))));
@@ -248,12 +259,23 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     return {
       prepareDatabaseSwitch: async () => {
         // Private parent/child IPC only. No HTTP route or renderer-supplied token.
-        const busy = () => activeRequests.size > 0 || tasks.list().some(task => ['queued','running','finalizing'].includes(task.status))
+        const busy = () => activeExports().length > 0 || activeRequests.size > 0 || tasks.list().some(task => ['queued','running','finalizing'].includes(task.status))
           || Boolean(fileService.scanStatus().active) || Boolean(packagingTasks?.hasOperations()) || Boolean(packagingTasks?.hasUnsettledAutomation());
         if (switchingDatabase || busy()) throw Object.assign(new Error('文件生成、归档、索引或 Illustrator 操作尚未结束，请完成后再切换数据库'),{code:'DATABASE_SWITCH_BUSY'});
         // Close the request gate synchronously before yielding so no new work races the check.
         switchingDatabase = true;
         await packagingMonitor?.close();
+      },
+      webExportAction: (action, input, desktopAppVersion) => {
+        if (action === 'current') return webExports.list()[0] ?? null;
+        if (action === 'start' && typeof input === 'string' && typeof desktopAppVersion === 'string') {
+          if (activeExports().length) throw new Error('已有 Web 试用数据包正在导出');
+          return webExports.create(WEB_EXPORT_KIND, { destination: input, desktopAppVersion });
+        }
+        if (typeof input !== 'string') throw new Error('导出任务编号无效');
+        if (action === 'status') return webExports.get(input);
+        if (action === 'cancel') return webExports.cancel(input);
+        throw new Error('导出操作无效');
       },
       selectAitTrusted: path => {if(typeof path!=='string')throw new Error('INVALID_AIT_PATH');return aitSelections.selectTrusted(path);},
       qrManualAction: (action, input) => {
@@ -310,6 +332,10 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       },
       close: async () => {
         shuttingDown = true;
+        const exportsToDrain = activeExports();
+        for (const task of exportsToDrain) {
+          if (task.status !== 'finalizing') webExports.cancel(task.id);
+        }
         const scanDrained = fileService.closeScans();
         server!.server.closeAllConnections();
         const httpClosed=server!.close();
@@ -317,6 +343,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         await packagingTasks?.close();
         await scanDrained;
         await httpClosed;
+        await Promise.all(exportsToDrain.map(task => webExports.wait(task.id)));
         if (database.open) database.close();
       },
     };

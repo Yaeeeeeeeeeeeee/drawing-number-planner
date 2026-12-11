@@ -1,3 +1,4 @@
+import { webExportName, type WebExportResult } from '../core/web-export/web-export-types.js';
 import { exportBomPdf } from './bom-pdf-export.js';
 import { createAitChooser } from './ait-chooser.js';
 import { acquireDesktopInstance } from './single-instance.js';
@@ -266,6 +267,41 @@ if (primaryInstance) void app.whenReady().then(() => {
     },
     showItemInFolder: (path) => shell.showItemInFolder(path),
   }));
+  let choosingWebExportPath = false;
+  ipcMain.handle('planner:web-export', async (event, action: unknown, id: unknown) => {
+    const parent = mainWindow;
+    const service = localService;
+    if (!parent || event.sender !== parent.webContents || event.senderFrame !== parent.webContents.mainFrame || !service) {
+      throw new Error('请从桌面数据管理打开导出');
+    }
+    if (action === 'start') {
+      if (choosingWebExportPath) throw new Error('请先完成保存位置选择');
+      choosingWebExportPath = true;
+      try {
+        const latest = await service.webExportAction('current');
+        if (latest && ['queued', 'running', 'finalizing'].includes(latest.status)) return latest;
+        const choice = await dialog.showSaveDialog(parent, {
+          title: '保存 Web 试用数据包',
+          defaultPath: join(app.getPath('downloads'), webExportName()),
+          filters: [{ name: 'ZIP 数据包', extensions: ['zip'] }],
+        });
+        if (choice.canceled || !choice.filePath) return null;
+        if (service !== localService || parent.isDestroyed()) throw new Error('数据库已切换，请重新开始导出');
+        return await service.webExportAction('start', choice.filePath, app.getVersion());
+      } finally { choosingWebExportPath = false; }
+    }
+    if (action === 'current') return service.webExportAction('current');
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) throw new Error('导出任务编号无效');
+    if (action === 'status' || action === 'cancel') return service.webExportAction(action, id);
+    if (action === 'show') {
+      const task = await service.webExportAction('status', id);
+      const result = task?.result as WebExportResult | undefined;
+      if (task?.status !== 'completed' || !result || !existsSync(result.path)) throw new Error('导出文件不存在或已移动');
+      shell.showItemInFolder(result.path);
+      return task;
+    }
+    throw new Error('导出操作无效');
+  });
   ipcMain.handle('planner:bom-export', async (event, id: unknown, revision: unknown) => {
     const parent = mainWindow;
     if (!parent || event.sender !== parent.webContents || event.senderFrame !== parent.webContents.mainFrame

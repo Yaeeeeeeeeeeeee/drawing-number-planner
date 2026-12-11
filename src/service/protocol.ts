@@ -10,6 +10,7 @@ export type ParentToServiceMessage =
 
 export type ServiceRequestMethod =
   | 'prepareDatabaseSwitch'
+  | 'webExportAction'
   | 'qrManualAction'
   | 'selectAitTrusted'
   | 'resolvePdfFilePath'

@@ -36,7 +36,7 @@ export class OutboundPackageError extends Error {
   }
 }
 
-export interface OutboundArchiveEntry { sourcePath: string; archiveName: string }
+export interface OutboundArchiveEntry { sourcePath: string; archiveName: string; directory?: boolean }
 export interface OutboundArchiveWriter {
   write(input: { temporaryPath: string; entries: OutboundArchiveEntry[]; signal?: AbortSignal;
     onProgress?(processed: number, total: number): void }): Promise<number>;
@@ -60,29 +60,36 @@ export class ArchiverOutboundArchiveWriter implements OutboundArchiveWriter {
   write(input: { temporaryPath: string; entries: OutboundArchiveEntry[]; signal?: AbortSignal;
     onProgress?(processed: number, total: number): void }): Promise<number> {
     return new Promise<number>((resolve, reject) => {
+      input.signal?.throwIfAborted();
       const ZipArchive = (archiverModule as unknown as { ZipArchive: new(options: { zlib: { level: number } }) => Archiver }).ZipArchive;
       const archive = new ZipArchive({ zlib: { level: 9 } });
       const output = createWriteStream(input.temporaryPath, { flags: 'wx' });
-      let entryCount = 0; let settled = false;
-      const finish = (error?: unknown) => {
-        if (settled) return; settled = true;
+      let entryCount = 0;
+      let failure: Error | undefined;
+      const fail = (reason: unknown) => {
+        if (failure) return;
+        failure = reason instanceof Error ? reason : new Error('生成 ZIP 失败');
+        archive.abort();
+        output.destroy(failure);
+      };
+      const abort = () => fail(input.signal?.reason ?? new Error('打包已取消'));
+      output.once('close', () => {
         input.signal?.removeEventListener('abort', abort);
-        error ? reject(error) : resolve(entryCount);
-      };
-      const abort = () => {
-        const reason = input.signal?.reason instanceof Error ? input.signal.reason : new Error('打包已取消');
-        archive.abort(); output.destroy(reason);
-      };
-      if (input.signal?.aborted) { abort(); return; }
+        if (failure) reject(failure);
+        else if (!output.writableFinished) reject(new Error('ZIP 文件写入中断'));
+        else resolve(entryCount);
+      });
+      output.on('error', fail);
+      archive.on('error', fail);
+      archive.on('warning', fail);
       input.signal?.addEventListener('abort', abort, { once: true });
-      output.once('close', () => finish());
-      output.once('error', finish);
-      archive.once('error', (error) => { archive.abort(); output.destroy(error); });
-      archive.once('warning', (error) => { archive.abort(); output.destroy(error); });
       archive.on('entry', () => { entryCount += 1; input.onProgress?.(entryCount, input.entries.length); });
       archive.pipe(output);
-      for (const entry of input.entries) archive.file(entry.sourcePath, { name: entry.archiveName });
-      void archive.finalize().catch(finish);
+      for (const entry of input.entries) {
+        if (entry.directory) archive.append(Buffer.alloc(0), { name: entry.archiveName, type: 'directory' });
+        else archive.file(entry.sourcePath, { name: entry.archiveName });
+      }
+      void archive.finalize().catch(fail);
     });
   }
 }

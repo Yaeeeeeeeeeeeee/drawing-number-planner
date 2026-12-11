@@ -1,3 +1,4 @@
+import type { LocalTaskView } from '../core/tasks/task-types.js';
 import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
@@ -128,6 +129,10 @@ export class LocalServiceController {
     try { this.child.send({ type: 'request', id, method, args }); }
     catch (error) { this.requests.delete(id); pending.reject(error instanceof Error ? error : new Error('本地服务请求失败')); }
     return pending.promise as Promise<T>;
+  }
+
+  webExportAction(action: string, input?: string, desktopAppVersion?: string): Promise<LocalTaskView | null> {
+    return this.request('webExportAction', [action, input, desktopAppVersion]);
   }
 
   prepareDatabaseSwitch(): Promise<void> { return this.request('prepareDatabaseSwitch'); }
