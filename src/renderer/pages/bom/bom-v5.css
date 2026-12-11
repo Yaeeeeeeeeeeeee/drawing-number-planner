@@ -52,3 +52,67 @@
 .bom-import-list { min-height: 0; overflow-y: auto; }
 .bom-import-list > label { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .bom-import-list > label small { color: var(--ws-muted); }
+
+.bom-desktop {
+  --bom-card: #f5f5f5;
+  --bom-control: #fff;
+  --bom-caption: #5f6469;
+}
+.bom-desktop .bom-sticky-header { position: static; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.bom-page.bom-desktop .bom-sticky-header .page-header { min-height: 0; padding-bottom: 0; border-bottom: 0; }
+.bom-page-description { margin: 4px 0 0; color: var(--bom-caption); }
+.bom-desktop .segmented-tabs { margin-top: 12px; padding-top: 0; gap: 8px; border: 0; }
+.bom-desktop .segmented-tabs button { border: 0; border-radius: 10px; }
+.bom-desktop .segmented-tabs button[aria-selected="true"] { background: var(--bom-card); color: var(--ws-text); }
+.bom-desktop-basics { padding-block: 24px; border-bottom: 1px solid var(--line); }
+.bom-desktop-basics h2, .bom-project-list-heading h2 { margin: 0 0 14px; font-size: 17px; }
+.bom-desktop .bom-basics { margin: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.bom-desktop .bom-basics label { display: grid; gap: 7px; min-width: 0; }
+.bom-page.bom-desktop .bom-basics :is(select,input) { background: var(--bom-card); }
+.bom-desktop :is(.bom-basics,.bom-compact-fields) :is(select,input:not([type=checkbox],[type=radio],[type=file]),textarea) {
+  min-width: 0; width: 100%; min-height: 42px; border: 1px solid transparent; border-radius: 10px;
+}
+.bom-desktop .bom-basics label > span,
+.bom-desktop .bom-compact-field label > span,
+.bom-project-summary small, .bom-project-list-heading > span,
+.bom-desktop .bom-add-bottom > span { color: var(--bom-caption); }
+.bom-project-list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 24px; }
+.bom-desktop .bom-work-list { display: grid; gap: 14px; }
+.bom-desktop .bom-project-card { padding: 14px; margin: 0; border: 0; border-radius: 15px; background: var(--bom-card); }
+.bom-project-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; }
+.bom-project-summary::-webkit-details-marker { display: none; }
+.bom-project-summary > div { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.bom-project-summary-action { display: flex; align-items: center; gap: 8px; flex: none; }
+.bom-project-card > details[open] .bom-project-summary-action svg { transform: rotate(180deg); }
+.bom-editing-tag { color: var(--semantic-success-text, #17653d); background: var(--semantic-success-surface, #d6efe0); border-radius: 100px; padding: 3px 9px; font-weight: 600; }
+.bom-desktop .bom-editor-heading { justify-content: end; padding: 2px 0; }
+.bom-desktop .bom-editor-section { border-top: 1px solid var(--line); padding-top: 18px; margin: 16px 0 0; }
+.bom-desktop .bom-editor-section h4 { margin-bottom: 12px; font-size: 16px; }
+.bom-desktop .bom-compact-fields, .bom-desktop .bom-drawing-pick { gap: 10px; }
+.bom-desktop .bom-drawing-pick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bom-desktop .bom-compact-field :is(select,input:not([type=checkbox],[type=radio],[type=file]),textarea) { background: var(--bom-control); }
+.bom-desktop .bom-attachment-control { display: grid; justify-items: stretch; gap: 8px; padding: 0; border: 0; }
+.bom-upload-card { min-height: 118px; display: grid; place-content: center; justify-items: center; gap: 8px; border: 0; border-radius: 10px; background: var(--bom-control, #fff); }
+.bom-upload-card :is(svg,span) { color: var(--bom-caption); }
+.bom-attachment-summary + .bom-upload-card { min-height: 42px; }
+.bom-project-actions { display: flex; justify-content: end; margin-top: 8px; }
+.bom-desktop .bom-add-bottom { justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; margin: 12px 0 20px; border-radius: 10px; background: var(--bom-card); }
+.bom-desktop .bom-add-bottom button { display: inline-flex; align-items: center; gap: 6px; }
+.bom-desktop .bom-save-summary { padding-top: 14px; }
+.bom-desktop .bom-actions { justify-content: end; }
+.bom-desktop .bom-actions .primary-button { background: #213646; color: #fff; min-height: 42px; }
+@media (max-width: 790px) {
+  .bom-desktop .bom-basics, .bom-desktop .bom-compact-fields, .bom-desktop .bom-drawing-pick { grid-template-columns: minmax(0, 1fr); }
+}
+
+.bom-page.bom-desktop .bom-project-card { padding: 14px; margin: 0; border: 0; }
+.bom-page.bom-desktop .bom-edit-field label:not(.bom-inline-check) { grid-template-columns: minmax(0, 1fr); }
+.bom-page.bom-desktop .bom-edit-field :is(.bom-selected-drawing,.bom-inline-check,.bom-code-field > small) { margin-left: 0; }
+.bom-page.bom-desktop .bom-edit-field .bom-attachment-field { grid-template-columns: minmax(0, 1fr); }
+.bom-page.bom-desktop .bom-edit-field .bom-attachment-field > * { grid-column: 1; }
+
+.bom-page.bom-desktop .bom-edit-field label > small { grid-column: 1; }
+
+.bom-page.bom-desktop .bom-sticky-header .page-header h1 { font-size: clamp(28px, 3vw, 40px); }
+
+.bom-upload-card .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }

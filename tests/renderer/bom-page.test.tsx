@@ -192,8 +192,8 @@ describe('BomPage product-level BOM', () => {
       projectItemName: 'LOGO', status: 'inactive' }]);
     render(<BomPage api={api as never} />); await selectProduct();
     expect(screen.queryByLabelText('BOM 录入类型')).toBeNull();
-    await waitFor(() => expect(screen.getByRole('button', { name: '添加 BOM 项目' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '添加项目' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
     expect(screen.getByLabelText('第 1 行项目明细')).toBeDisabled();
     fireEvent.change(screen.getByLabelText('第 1 行主类别'), { target: { value: '6' } });
     fireEvent.change(screen.getByLabelText('第 1 行项目明细'), { target: { value: '7' } });
@@ -208,7 +208,7 @@ describe('BomPage product-level BOM', () => {
 
   it('does not show QR editing in the BOM editor', async () => {
     const api = apiFixture(); render(<BomPage api={api as never} />); await selectProduct();
-    fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
     expect(screen.queryByLabelText('第 1 行二维码 9')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '第 1 行使用二维码' })).not.toBeInTheDocument();
   });
@@ -231,14 +231,14 @@ describe('BomPage product-level BOM', () => {
     const api = apiFixture(); render(<BomPage api={api as never} />); await selectProduct();
     expect(screen.getByLabelText('业务变更日期')).toHaveValue(localBusinessDateToday());
     expect(screen.queryByLabelText('BOM 颜色')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
     expect(screen.queryByLabelText('第 1 行数量')).not.toBeInTheDocument();
   });
 
   it('saves item fields, selected batch and uploaded image without overwriting hidden QR associations', async () => {
     const api = apiFixture(); render(<BomPage api={api as never} />); await selectProduct();
     fireEvent.change(screen.getByLabelText('业务变更日期'), { target: { value: '2026-09-02' } });
-    fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
     fireEvent.change(screen.getByLabelText('第 1 行主类别'), { target: { value: '6' } });
     fireEvent.change(screen.getByLabelText('第 1 行项目明细'), { target: { value: '7' } });
     fireEvent.change(await screen.findByLabelText('第 1 行图号'), { target: { value: 'planned:10' } });
@@ -262,7 +262,7 @@ describe('BomPage product-level BOM', () => {
     api.uploadBomAsset.mockImplementation(async (_productId, file) => ({ ...asset,
       id: file.name === 'image.png' ? 31 : 32, originalFileName: file.name }));
     render(<BomPage api={api as never} />); await selectProduct();
-    fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
     fireEvent.change(screen.getByLabelText('第 1 行主类别'), { target: { value: '6' } });
     fireEvent.change(screen.getByLabelText('第 1 行项目明细'), { target: { value: '7' } });
     fireEvent.change(await screen.findByLabelText('第 1 行图号'), { target: { value: 'planned:10' } });
@@ -326,7 +326,7 @@ describe('BomPage product-level BOM', () => {
     fireEvent.change(screen.getByLabelText('第 1 行图片'), { target: { files: [replacement] } });
     await waitFor(() => expect(within(screen.getByRole('group',{name:'第 1 行图片附件'})).getByRole('radio',{name:'使用上一版图片'})).not.toBeChecked());
     expect(api.uploadBomAsset).toHaveBeenCalledWith(1, replacement);
-    fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
     expect(within(screen.getByRole('group',{name:'第 2 行图片附件'})).queryByRole('radio',{name:'使用上一版图片'})).not.toBeInTheDocument();
   });
 
@@ -334,13 +334,13 @@ describe('BomPage product-level BOM', () => {
     const api = apiFixture(); api.saveBomVersion.mockResolvedValue({ version: activeCurrent, diff: [] });
     api.listBomCandidates.mockResolvedValue([candidate, replacementCandidate]);
     render(<BomPage api={api as never} />); await selectProduct();
-    fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
     fireEvent.change(screen.getByLabelText('第 1 行主类别'), { target: { value: '6' } });
     fireEvent.change(screen.getByLabelText('第 1 行项目明细'), { target: { value: '7' } });
     fireEvent.change(await screen.findByLabelText('第 1 行图号'), { target: { value: 'planned:10' } });
     fireEvent.click(screen.getByRole('button', { name: '保存当前 BOM' }));
     await screen.findByText('当前 BOM 已保存');
-    fireEvent.click(screen.getByRole('button',{name:'添加 BOM 项目'}));
+    fireEvent.click(screen.getByRole('button',{name:'添加项目'}));
     fireEvent.change(screen.getByLabelText('第 1 行主类别'),{target:{value:'6'}});fireEvent.change(screen.getByLabelText('第 1 行项目明细'),{target:{value:'7'}});
     await waitFor(() => expect(api.listBomCandidates).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole('option', { name: /0401002/ })).toBeVisible());
@@ -526,7 +526,7 @@ it('clears a successful new draft including uploaded roles and reuse state while
  fireEvent.change(screen.getByLabelText('第 1 行图片'),{target:{files:[new File(['new'],'new.png',{type:'image/png'})]}});
  await waitFor(()=>expect(screen.getByRole('button',{name:'保存当前 BOM'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'保存当前 BOM'}));
  expect(await screen.findByText('当前 BOM 已保存')).toBeVisible();expect(screen.queryByLabelText('第 1 行图片')).toBeNull();expect(screen.queryByText('本次变更')).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'添加 BOM 项目'}));expect(screen.getByLabelText('第 1 行材质')).toHaveValue('');expect(screen.getByLabelText('第 1 行图片')).toHaveValue('');
+ fireEvent.click(screen.getByRole('button',{name:'添加项目'}));expect(screen.getByLabelText('第 1 行材质')).toHaveValue('');expect(screen.getByLabelText('第 1 行图片')).toHaveValue('');
  expect(within(screen.getByRole('group',{name:'第 1 行图片附件'})).queryByRole('radio',{name:'使用上一版图片'})).not.toBeInTheDocument();
  fireEvent.change(screen.getByLabelText('第 1 行主类别'),{target:{value:'6'}});fireEvent.change(screen.getByLabelText('第 1 行项目明细'),{target:{value:'7'}});
  await waitFor(()=>expect(screen.getByLabelText('第 1 行图号').querySelector('option[value="planned:10"]')).toBeTruthy());fireEvent.change(screen.getByLabelText('第 1 行图号'),{target:{value:'planned:10'}});

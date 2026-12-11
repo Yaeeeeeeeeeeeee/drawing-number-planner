@@ -1,4 +1,5 @@
-import { DraftingCompass, ClipboardList, PackageCheck, Boxes, LibraryBig, QrCode, Files, BookOpen, ShieldCheck, Menu, ChevronsLeft, PenTool, ListTodo } from 'lucide-react';
+import { WebTrialExportPage } from '../pages/WebTrialExportPage';
+import { DraftingCompass, ClipboardList, PackageCheck, Boxes, LibraryBig, QrCode, Files, Download, BookOpen, ShieldCheck, Menu, ChevronsLeft, PenTool, ListTodo } from 'lucide-react';
 import type { ProductVersionTarget } from '../pages/products/ProductAppearancePanel';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -29,7 +30,7 @@ import { isMigrationMock } from '../pages/migration-mock';
 import { isRecoveryMock, RecoveryMockPage } from '../pages/recovery-mock';
 import { isPublicUiMock, PublicUiMock } from '../pages/PublicUiMock';
 
-type Page = 'drawings' | 'dictionaries' | 'products' | 'import' | 'planning' | 'bom' | 'files' | 'qr' | 'exports' | 'packaging' | 'drawing-tasks';
+type Page = 'drawings' | 'dictionaries' | 'products' | 'import' | 'planning' | 'bom' | 'files' | 'qr' | 'exports' | 'packaging' | 'drawing-tasks' | 'web-trial-export';
 const navigation = [
   { label: '日常工作', items: [
     { key: 'planning', label: '图号规划 / 更新包材', icon: DraftingCompass, enabled: true },
@@ -47,6 +48,9 @@ const navigation = [
     { key: 'packaging', label: '包材模板', icon: PenTool, enabled: true },
     { key: 'dictionaries', label: '编码字典', icon: BookOpen, enabled: true },
     { key: 'import', label: '迁移检查', icon: ShieldCheck, enabled: true },
+  ] },
+  { label: '数据管理', items: [
+    { key: 'web-trial-export', label: '导出 Web 试用数据包', icon: Download, enabled: true },
   ] },
 ] as const;
 
@@ -164,5 +168,6 @@ export function AppShell({ api }: { api: PlannerApi }) {
       {(page === 'products' || productsVisited) && <div hidden={page !== 'products'} className="products-page-host"><ProductsPage integrateQr api={api} onOpenVersion={openVersion} active={page === 'products'} onOpenQr={(target) => { setProductQrTarget(target); setPage('qr'); }} /></div>}{(page === 'import' || retainedPages.has('import')) && <div hidden={page !== 'import'} className="import-page-host"><ImportPage api={api} /></div>}{(page === 'planning'||planningVisited) && <div hidden={page!=='planning'} className="planning-page-host"><PlanningPage api={api} active={page==='planning'} onGenerateFiles={target=>{setTaskTarget(target);setPage('drawing-tasks');}} onOpenDrawingLibrary={target => {setDrawingTarget({...target,revision:Date.now()});setPage('drawings');}} /></div>}
       {(page === 'packaging'||packagingVisited)&&<div hidden={page!=='packaging'} className="packaging-page-host"><PackagingTemplatesPage api={api} active={page==='packaging'}/></div>}
       {(page === 'drawing-tasks'||tasksVisited)&&<div hidden={page!=='drawing-tasks'} className="drawing-tasks-page-host"><DrawingTasksPage api={api} active={page==='drawing-tasks'} target={taskTarget}/></div>}
-      {(page === 'bom' || retainedPages.has('bom')) && <div hidden={page !== 'bom'} className="bom-page-host"><BomPage api={api} target={drawingBomTarget??(versionTarget?.section === 'bom' ? versionTarget : undefined)} /></div>}{(page === 'exports' || retainedPages.has('exports')) && <div hidden={page !== 'exports'} className="outbound-page-host"><OutboundPage api={api} target={versionTarget?.section === 'outbound' ? versionTarget : undefined} registerLeaveGuard={registerOutboundLeaveGuard} /></div>}{(page === 'files' || filesVisited) && <div hidden={page !== 'files'} className="files-page-host"><FilesPage active={page === 'files'} api={api} initialTarget={drawingPdfTarget} /></div>}{(page === 'qr' || qrVisited) && <div hidden={page !== 'qr'} className="qr-page-host"><QrCodesPage active={page === 'qr'} api={api} versionTarget={versionTarget?.section === 'qr' ? versionTarget : null} productTarget={productQrTarget} onReturnProducts={() => { setPage('products'); setProductQrTarget(null); }} /></div>}</main></div>;
+      {(page === 'bom' || retainedPages.has('bom')) && <div hidden={page !== 'bom'} className="bom-page-host"><BomPage api={api} target={drawingBomTarget??(versionTarget?.section === 'bom' ? versionTarget : undefined)} /></div>}{(page === 'exports' || retainedPages.has('exports')) && <div hidden={page !== 'exports'} className="outbound-page-host"><OutboundPage api={api} target={versionTarget?.section === 'outbound' ? versionTarget : undefined} registerLeaveGuard={registerOutboundLeaveGuard} /></div>}{(page === 'files' || filesVisited) && <div hidden={page !== 'files'} className="files-page-host"><FilesPage active={page === 'files'} api={api} initialTarget={drawingPdfTarget} /></div>}{(page === 'qr' || qrVisited) && <div hidden={page !== 'qr'} className="qr-page-host"><QrCodesPage active={page === 'qr'} api={api} versionTarget={versionTarget?.section === 'qr' ? versionTarget : null} productTarget={productQrTarget} onReturnProducts={() => { setPage('products'); setProductQrTarget(null); }} /></div>}{(page === 'web-trial-export' || retainedPages.has('web-trial-export')) &&
+        <div hidden={page !== 'web-trial-export'}><WebTrialExportPage /></div>}</main></div>;
 }

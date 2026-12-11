@@ -239,17 +239,21 @@ export function EmailComposer({ api, mailContext: incomingContext, filterRecipie
       {materialType === 'update' && <DraftChangeEditor key={mailContext?.packageId ?? mailContext?.packageName ?? 'none'} changes={changes} onChange={updateChanges} />}
       {manuallyEdited && changeEdited && <p className="info-banner">已保留直接编辑的正文。变更说明已修改，请点击生成邮件内容并确认替换。</p>}
       {mailContext?.packageFiles?.length ? <p className="muted-text mail-zip-info">本次 ZIP：{mailContext.packageFiles.map(name=>displayFileName(fileBaseName(name))).join('、')}</p> : null}
+      {template?.blocks.length ? <fieldset><legend>可选附加段落</legend>{template.blocks.filter(item => item.status === 'active').map(item => <label key={item.id}><input type="checkbox" aria-label={`附加段落 ${item.name}`} checked={blocks.includes(item.id)} onChange={() => setBlocks(value => value.includes(item.id) ? value.filter(id => id !== item.id) : [...value, item.id])} />{item.name}</label>)}</fieldset> : null}
+    </section><section className="email-draft-content" aria-label="邮件草稿内容"><h3>草稿内容</h3>
+      <div className="email-recipients">
       {(['to', 'cc'] as const).map(kind => {
         const label = kind === 'to' ? '收件人' : '抄送'; const selected = kind === 'to' ? to : cc; const setter = kind === 'to' ? setTo : setCc; const clear = kind === 'to' ? setToOverride : setCcOverride; const text = kind === 'to' ? toText : ccText;
-        return <section className="ob-recipient-group" key={kind}><h4>{label}</h4>{filterRecipients ? <RecipientPicker label={label} contacts={recipientContacts} selected={selected} onChange={ids => { recipientSelectionEdited.current[kind] = true; setter(ids); clear(null); }} /> : <fieldset><legend>{label}</legend>{recipientContacts.map(item => <label key={item.id}><input type="checkbox" aria-label={`${label} ${item.contactName}`} checked={selected.includes(item.id)} onChange={() => toggle(kind, selected, item.id, setter, clear)} />{item.company} · {item.contactName} · {item.email}</label>)}</fieldset>}<label><span>{label}地址</span><input aria-label={`${label}文本`} value={text} onChange={event => { recipientSelectionEdited.current[kind] = true; clear(event.target.value); }} /></label>{copyButton(`${kind}Text`, `复制${label}`, text)}</section>;
+        return <section className="ob-recipient-group" key={kind}><h4>{label}</h4>{filterRecipients ? <RecipientPicker label={label} contacts={recipientContacts} selected={selected} onChange={ids => { recipientSelectionEdited.current[kind] = true; setter(ids); clear(null); }} /> : <fieldset><legend>{label}</legend>{recipientContacts.map(item => <label key={item.id}><input type="checkbox" aria-label={`${label} ${item.contactName}`} checked={selected.includes(item.id)} onChange={() => toggle(kind, selected, item.id, setter, clear)} />{item.company} · {item.contactName} · {item.email}</label>)}</fieldset>}<div className="email-address-row"><label><span>{label}地址</span><input aria-label={`${label}文本`} value={text} onChange={event => { recipientSelectionEdited.current[kind] = true; clear(event.target.value); }} /></label>{copyButton(`${kind}Text`, `复制${label}`, text)}</div></section>;
       })}
-      {template?.blocks.length ? <fieldset><legend>可选附加段落</legend>{template.blocks.filter(item => item.status === 'active').map(item => <label key={item.id}><input type="checkbox" aria-label={`附加段落 ${item.name}`} checked={blocks.includes(item.id)} onChange={() => setBlocks(value => value.includes(item.id) ? value.filter(id => id !== item.id) : [...value, item.id])} />{item.name}</label>)}</fieldset> : null}
-      <button className="secondary-button" type="button" disabled={!template || uncertainChanges} onClick={() => void generate()}>生成邮件内容</button>
-    </section><section className="email-draft-content" aria-label="邮件草稿内容"><h3>草稿内容</h3>
+      </div>
       <label><span>主题</span><input aria-label="主题" value={subject} onChange={event => { setSubject(event.target.value); setManuallyEdited(true); }} /></label>{copyButton('subject', '复制主题', subject)}
       <label><span>正文</span><textarea aria-label="正文" rows={14} value={body} onChange={event => { setBody(event.target.value); setManuallyEdited(true); }} /></label>{copyButton('body', '复制正文', body)}
-      <button type="button" disabled={!mailContext?.packageId || saving || !api.saveOutboundEmailDraft} onClick={() => void saveDraft()}>{saving ? '保存中…' : '保存草稿'}</button>
+      <div className="ob-actions email-draft-actions">
+      <button className="primary-button" type="button" disabled={!template || uncertainChanges} onClick={() => void generate()}>生成邮件内容</button>
+      <button className="secondary-button" type="button" disabled={!mailContext?.packageId || saving || !api.saveOutboundEmailDraft} onClick={() => void saveDraft()}>{saving ? '保存中…' : '保存草稿'}</button>
       <CopyButton label="复制邮件内容" className="primary-button" type="button" onClick={() => void copyField('all', `收件人：${toText}\n抄送：${ccText}\n主题：${subject}\n正文：\n${body}`)} />
+      </div>
     </section></div>
     {message && <p role="status" className={message === '已复制' ? 'muted-text' : 'error-banner'}>{message}</p>}
   </section>;

@@ -86,7 +86,7 @@ it('keeps loaded baseline unchanged when editing a field or changing project ide
 });
 it('does not borrow another project baseline for newly added rows', async () => {
   await preview();
-  fireEvent.click(screen.getByRole('button', { name: '添加 BOM 项目' }));
+  fireEvent.click(screen.getByRole('button', { name: '添加项目' }));
   const record = screen.getByRole('article', { name: 'BOM 项目 9' });
   expect(within(record).queryByRole('button',{name:'修改前数据'})).toBeNull();
 });

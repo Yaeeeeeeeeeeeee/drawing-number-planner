@@ -24,11 +24,14 @@ test('Phase 2 previews and atomically reserves a real batch', async ({ page, req
   expect(productResponse.ok()).toBeTruthy();
   const productId=(await productResponse.json()).id as number;
 
+  const draft = await request.get('/api/planning/drafts/unified');
+  expect(draft.ok()).toBeTruthy();
+  const cleared = await request.delete('/api/planning/drafts/unified', { headers, data: { expectedRevision: (await draft.json()).revision } });
+  expect(cleared.ok()).toBeTruthy();
   await page.goto('/');
   await page.getByRole('button', { name: /图号规划/ }).click();
   await page.getByLabel('产品类别', { exact: true }).selectOption('冰柜');
-  await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=radio][value="${productId}"]`).check();
-  await page.getByRole('button',{name:'下一步',exact:true}).click();
+  await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=checkbox][value="${productId}"]`).check();
   await page.getByLabel('第 1 行主类别').selectOption(String(mainId));
   await page.getByLabel('第 1 行项目明细').selectOption(String(itemId));
   await page.getByLabel('第 1 行颜色').selectOption(String(colorId));
@@ -40,9 +43,8 @@ test('Phase 2 previews and atomically reserves a real batch', async ({ page, req
 
   await expect(page.getByRole('cell',{name:'12.0404.010.0405001',exact:true})).toBeVisible();
   await expect(page.getByRole('cell',{name:'12.0404.010.0405002',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'下一步',exact:true}).click();
   await page.getByRole('checkbox',{name:'已核对本次占号清单'}).check();
-  await page.getByRole('button', { name: '确认批量占号' }).click();
+  await page.getByRole('button', { name: '确认占号' }).click();
   await expect(page.getByText('成功 2 项',{exact:true})).toBeVisible();
 
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '图号库', exact: true }).click();

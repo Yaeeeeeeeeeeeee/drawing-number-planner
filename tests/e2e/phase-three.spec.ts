@@ -34,7 +34,7 @@ test('Phase 3 creates and queries a product-level BOM with a business date', asy
   await page.getByLabel('BOM 产品型号').selectOption(String(productId));
   await expect(page.getByLabel('业务变更日期')).toBeVisible(); await expect(page.getByLabel('BOM 颜色')).toHaveCount(0);
   await page.getByLabel('业务变更日期').fill('2026-09-02');
-  await page.getByRole('button', { name: '添加 BOM 项目' }).click();
+  await page.getByRole('button', { name: '添加项目' }).click();
   await page.getByRole('combobox', { name: '第 1 行主类别', exact: true }).selectOption(String(mainId));
   await page.getByRole('combobox', { name: '第 1 行项目明细', exact: true }).selectOption(String(logoId));
   await selectDrawing(page, '第 1 行图号', fullCode);

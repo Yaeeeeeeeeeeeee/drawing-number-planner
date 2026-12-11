@@ -14,10 +14,10 @@ it('keeps dictionary editing on the approved branch with a locked code and equal
   expect(screen.getByRole('button',{name:/^保存$/})).toBeVisible();
 });
 
-it('collapses the four-step preview before candidates exist without granting occupancy', async () => {
+it('keeps the full-code preview collapsed before candidates exist without granting occupancy', async () => {
   const api=planningApiFixture();const {container}=render(<PlanningPage api={api as never}/>);
   expect(screen.getByRole('navigation',{name:'规划步骤'})).toBeVisible();
-  expect(screen.getByText('图号预览：暂无候选图号')).toBeVisible();
+  expect(screen.getByRole('region',{name:'项目选择'})).toBeVisible();
   expect(screen.queryByRole('separator',{name:'调整图号预览宽度'})).not.toBeInTheDocument();
   expect(container.querySelector('.planning-workbench-layout')).not.toBeNull();
   expect(screen.queryByRole('button',{name:'确认批量占号'})).not.toBeInTheDocument();

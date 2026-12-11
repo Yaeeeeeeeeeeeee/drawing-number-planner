@@ -1,0 +1,12 @@
+.web-trial-export { display: grid; align-content: start; gap: 16px; }
+.web-export-panel { max-width: 840px; padding: 18px; border: 1px solid var(--ws-line); border-radius: 8px; background: var(--ws-panel); }
+.web-export-panel > :first-child { margin-top: 0; }
+.web-export-panel progress { width: 100%; accent-color: var(--ws-action); }
+.web-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.web-export-panel dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 18px; row-gap: 9px; }
+.web-export-panel dt { color: var(--ws-muted); }
+.web-export-panel dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .web-export-panel dl { grid-template-columns: 1fr; }
+  .web-export-panel dd { margin-bottom: 8px; }
+}

@@ -44,6 +44,10 @@ test('compatibility correction scans history, preserves occupancy, and reports c
   writeFileSync(sourceFile, '%PDF source'); writeFileSync(outlinedFile, '%PDF outlined'); writeFileSync(pendingFile, '%PDF pending');
   const before = [sourceFile, outlinedFile, pendingFile].map((path) => ({ path, size: statSync(path).size, mtime: statSync(path).mtimeMs }));
 
+  const draft = await request.get('/api/planning/drafts/unified');
+  expect(draft.ok()).toBeTruthy();
+  const cleared = await request.delete('/api/planning/drafts/unified', { headers, data: { expectedRevision: (await draft.json()).revision } });
+  expect(cleared.ok()).toBeTruthy();
   await page.goto('/'); await page.getByRole('button', { name: /PDF 文件中心/ }).click();
   await page.getByRole('button', { name: '详细信息', exact: true }).click();
   await page.getByRole('textbox', { name: '资料根目录', exact: true }).fill(workspaceRoot!);
@@ -78,9 +82,8 @@ test('compatibility correction scans history, preserves occupancy, and reports c
   await page.getByRole('button', { name: '关闭图号详情', exact: true }).click();
 
   await page.getByRole('button', { name: /图号规划/ }).click();
-  await page.getByRole('button',{name:'产品资料',exact:true}).click();
-  await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=radio][value="${productId}"]`).check();
-  await page.getByRole('button',{name:'下一步',exact:true}).click();
+  await page.getByRole('button',{name:'产品与项目',exact:true}).click();
+  await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=checkbox][value="${productId}"]`).check();
   await page.getByLabel('第 1 行主类别').selectOption(String(mainId));
   await page.getByLabel('第 1 行项目明细').selectOption(String(projectId));
   await page.getByLabel('第 1 行颜色').selectOption(String(colorId));
@@ -106,9 +109,8 @@ test('compatibility correction scans history, preserves occupancy, and reports c
   await page.getByRole('button', { name: '关闭图号详情', exact: true }).click();
 
   await page.getByRole('button', { name: /图号规划/ }).click();
-  await page.getByRole('button',{name:'产品资料',exact:true}).click();
-  await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=radio][value="${productId}"]`).check();
-  await page.getByRole('button',{name:'下一步',exact:true}).click();
+  await page.getByRole('button',{name:'产品与项目',exact:true}).click();
+  await page.getByRole('group',{name:'产品型号',exact:true}).locator(`input[type=checkbox][value="${productId}"]`).check();
   await page.getByLabel('第 1 行主类别').selectOption(String(mainId));
   await page.getByLabel('第 1 行项目明细').selectOption(String(projectId));
   await page.getByLabel('第 1 行颜色').selectOption(String(colorId));

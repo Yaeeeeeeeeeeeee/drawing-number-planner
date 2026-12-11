@@ -2,9 +2,30 @@
 
 ![图号规划器 Drawing Number Planner。让包材设计、图号规划与产品资料管理井然有序。V1.7.0](docs/assets/branding/banner-v1.7.png)
 
-**V1.7.0 · 生命周期 V3.0** · **Windows x64** · **SQLite Schema 30** · **2026-12-09 正式发布**
+**V1.8.1** · **Windows x64** · **SQLite Schema 30**
 
 面向包材设计和资料管理的 Windows 桌面工具。用同一份本地产品档案规划图号、核对设计文件、维护 BOM，并整理可追溯的外发资料。
+
+## 桌面版 Web 试用数据导出
+
+在「数据管理 → 导出 Web 试用数据包」选择本地 ZIP 保存位置。包内包括 SQLite 快照、四类已登记业务文件和 SHA-256 清单。历史外发 ZIP 只保留数据库元数据。缺失文件可在包内校验清单核对。
+
+## 产品档案 UI 专项
+
+- 「识别历史产品」集中在右侧抽屉，按待确认和有歧义查看候选。建档使用现有接口和编码字典。
+- 产品档案的二维码子表共享列宽。调整列宽后，可在标题栏同时恢复主表和子表布局。
+
+## 统一图号规划
+
+- 一个图号规划入口，支持选择一个或多个型号。产品档案卡片切换配置，项目表格沿用批量规划样式。
+- 统一按型号检查、查看占号汇总，并通过勾选清单明确确认占号。
+- 兼容旧单个及批量草稿。
+
+## BOM 与外发工作台
+
+- 图号规划直接读取产品档案的固定外观。
+- BOM 录入按核心标识、规格属性、图片与变更信息组织项目卡片。
+- 外发资料按范围、清单、结果和邮件草稿组织。草稿将生成设置与收件人、抄送、主题、正文分栏呈现。
 
 ## 下载当前正式版
 
@@ -22,7 +43,7 @@
 
 ![在 V1.7 中规划图号、切换 PDF 批次、查看二维码用途、核对外发文件和编辑草稿](docs/assets/demo/overview-v1.7.gif)
 
-以下演示与四个工作区截图来自 2026-12-01 的 V1.7 基线，使用模拟产品、PDF 和邮件数据。生命周期 V3.0 的抽屉与图号库实测截图见[截图和测试证据][evidence]。
+以下演示与四个工作区截图来自 2026-12-01 的 V1.7 基线，使用模拟产品、PDF 和邮件数据。V1.8.1 导出界面见[截图和测试证据][evidence]。
 
 ## 四个核心工作区
 
@@ -90,29 +111,29 @@
 | 验证 | 结果 |
 | --- | --- |
 | TypeScript 类型检查与正式构建 | 通过 |
-| Vitest 全量 | 2234 项通过，1 项监听器时序断言失败。该文件独立复跑 16 项通过。 |
-| Chromium 全量 | 35 项通过，4 项阶段4已知失败。 |
-| Windows CI | x64 安装、安装文件校验、已安装应用启动及独立空库 Schema 30 验证通过。 |
+| 相关 Vitest 回归 | 18 个文件、273 项通过 |
+| Linux Electron | 实际打开桌面导出入口，生成并独立校验 Schema 30 模拟包 |
+| Windows x64 安装包 | Wine 隔离安装通过，358 个安装文件哈希一致 |
 
-当前结果对应构建提交 `415a946`。用户本机验收及 T40 八批原始目录全量遍历待核验。2026-12-01 的用户整体验收对应 V1.7 基线版。 [当前验收报告][accept] · [Windows Actions][ci] · [V1.7 基线验收记录][legacy-accept]
+安装包对应 [固定源码 `74d0ee5`][build]。Windows 真机验收及 D04 Web 实际导入仍待验证。详见[验收报告][accept]。
 
 ## 版本与文档
 
 - [完整更新日志](CHANGELOG.md) · [历史 Releases](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases) · [改版前项目档案][archived]
 - [V1.6.2](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.6.2)延续四步规划、制图任务安全结束及 PDF 阅读器，并交付 Schema 26。
 - [当前构建源码][build] · [当前版本说明][release] · [V1.7 基线版说明](docs/release-1.7.0.md)
+- [V1.7 生命周期 V3.0 历史 Release](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-lifecycle-v3.0-415a946)
 - [V1.7 基线版安装与升级回退记录][legacy-install] · [生命周期第二轮历史候选版](https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-lifecycle-2b61918)
 
 技术栈为 Electron、React、TypeScript 和 SQLite。
 
 [latest]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/latest
-[release]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.7.0-lifecycle-v3.0-415a946
-[exe]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/DrawingNumberPlanner-1.7.0-Lifecycle-V3-415a946-Windows-x64-Setup.exe
-[sha]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/SHA256SUMS.txt
-[accept]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/Acceptance-Report.md
-[evidence]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.7.0-lifecycle-v3.0-415a946/DrawingNumberPlanner-Lifecycle-V3-415a946-Evidence.zip
-[ci]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/actions/runs/48245909158
-[build]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/commit/415a946be4a5597fb8f08f32a81b78d7f1c71b1f
+[release]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/tag/v1.8.1
+[exe]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.8.1/DrawingNumberPlanner-1.8.1-Windows-x64-Setup.exe
+[sha]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.8.1/SHA256SUMS.txt
+[accept]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.8.1/Acceptance-Report.md
+[evidence]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/releases/download/v1.8.1/DrawingNumberPlanner-1.8.1-Evidence.zip
+[build]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/commit/74d0ee58f9cf027498c38487db2959a3c075aefc
 [legacy-accept]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/edd3df8396611ddd4e239e8573322884355b711e/docs/v1.7.0-development-and-acceptance.md
 [legacy-install]: docs/install-and-upgrade.md
 [archived]: https://github.com/Yaeeeeeeeeeeeee/drawing-number-planner/blob/c30fc224cf213d779d6518db39171582a15fb41a/README.md

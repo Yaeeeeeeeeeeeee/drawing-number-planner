@@ -44,3 +44,35 @@
 .approved-outbound .ob-workbench-mail > summary h2 span { font: 12px Consolas, monospace; margin-right: 8px; color: var(--ws-muted); }
 .approved-outbound .outbound-preview-action { justify-content: flex-start; margin-top: 16px; }
 .approved-outbound .outbound-preview-action button { min-height: 40px; padding-inline: 24px; }
+
+.outbound-page.desktop-outbound .ob-step {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--line, #e1e4e8);
+  border-radius: 12px;
+  background: var(--ws-content, #fff);
+}
+.desktop-outbound .ob-step h2 { display: flex; align-items: baseline; gap: 9px; }
+.desktop-outbound .outbound-selection-grid { gap: 12px 16px; }
+.desktop-outbound .outbound-selection-grid select { min-width: 0; }
+.desktop-outbound .ob-table { max-width: 100%; min-width: 0; }
+.desktop-outbound .ob-table :is(th,td) { padding-block: 10px; }
+.desktop-outbound .outbound-file-name { max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.desktop-outbound .outbound-status { display: inline-block; line-height: 1.35; border-radius: 100px; padding: 3px 8px; }
+.desktop-outbound .outbound-status.normal { color: var(--semantic-success-text, #17653d); background: var(--semantic-success-surface, #def2e4); }
+.desktop-outbound .outbound-preview-head, .desktop-outbound .outbound-generate-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.desktop-outbound .outbound-preview-head { justify-content: space-between; }
+.desktop-outbound .outbound-generate-actions { justify-content: end; margin-top: 12px; }
+.desktop-outbound .outbound-result-name, .desktop-outbound .approved-package-result p { overflow-wrap: anywhere; }
+.desktop-outbound .approved-package-result > section { padding: 10px 12px; border-radius: 8px; background: var(--ws-panel, #f5f6f7); margin-block: 12px; }
+.desktop-outbound .outbound-workflow .email-workspace { grid-template-columns: minmax(0, 35fr) minmax(0, 65fr); gap: clamp(12px, 2vw, 24px); }
+.desktop-outbound .outbound-workflow .email-workspace > section { min-width: 0; }
+.desktop-outbound .email-recipients { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.desktop-outbound .email-address-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; }
+.desktop-outbound .email-address-row input { min-width: 0; width: 100%; }
+.desktop-outbound .email-draft-actions { grid-column: 1 / -1; display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 900px) {
+  .desktop-outbound .outbound-workflow .email-workspace, .desktop-outbound .email-recipients { grid-template-columns: minmax(0, 1fr); }
+}
+
+.outbound-page.desktop-outbound .email-recipients > .ob-recipient-group { grid-column: auto; }

@@ -19,7 +19,7 @@ export function planningApiFixture(){
  reserveBatchPlan:vi.fn(async(input:any)=>{let id=42;return{results:input.groups.flatMap((g:any)=>g.rows.map((r:any)=>({productId:g.productId,clientId:r.clientId,outcome:r.colorId===7&&r.shareWhite!==false?'shared':'reserved',drawing:{id:id++,origin:'planned',fullCode:r.expectedFullCode,displayName:`SAMKYO-${g.productId===1?'T40':'T60'}-${r.projectItemId===8?'面板':'铭牌'}`}})))};}),
  };
 }
-export async function choosePlanningProduct(){fireEvent.click(await screen.findByRole('radio',{name:/T40/}));fireEvent.click(screen.getByRole('button',{name:'下一步'}));}
+export async function choosePlanningProduct(){fireEvent.click(await screen.findByRole('checkbox',{name:/T40/}));}
 export function fillPlanningProject(number=1,project='6',color='4'){fireEvent.change(screen.getByLabelText(`第 ${number} 行主类别`),{target:{value:'5'}});fireEvent.change(screen.getByLabelText(`第 ${number} 行项目明细`),{target:{value:project}});fireEvent.change(screen.getByLabelText(`第 ${number} 行颜色`),{target:{value:color}});}
 export async function checkPlanning(){fireEvent.click(screen.getByRole('button',{name:'下一步'}));await screen.findByRole('table');await waitFor(()=>expect(screen.queryAllByText('尚未检查')).toHaveLength(0));}
-export async function confirmPlanning(){await checkPlanning();fireEvent.click(screen.getByRole('button',{name:'下一步'}));fireEvent.click(screen.getByLabelText('已核对本次占号清单'));fireEvent.click(screen.getByRole('button',{name:'确认批量占号'}));await screen.findByRole('heading',{name:'本次占号结果'});}
+export async function confirmPlanning(){await checkPlanning();fireEvent.click(screen.getByLabelText('已核对本次占号清单'));fireEvent.click(screen.getByRole('button',{name:'确认占号'}));await screen.findByRole('heading',{name:'本次占号结果'});}

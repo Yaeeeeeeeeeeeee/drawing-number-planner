@@ -25,9 +25,15 @@ module.exports=async function verify({page,app,source,workspace,evidence,databas
  for(const product of products){const directory=(await request(`/api/packaging/product-directories?productId=${product.id}`)).items[0];fs.mkdirSync(path.join(workspace,directory.relativePath),{recursive:true});}
  await page.reload();
  if(!await navigation.isVisible())await page.getByRole('button',{name:'展开导航',exact:true}).click();
- await navigation.getByRole('button',{name:'图号规划 / 更新包材',exact:true}).click();await page.getByRole('button',{name:'批量规划',exact:true}).click();
+ await navigation.getByRole('button',{name:'图号规划 / 更新包材',exact:true}).click();const unified=await page.getByRole('heading',{name:'选择产品',exact:true}).isVisible();
+ const modelSwitch = model => unified
+   ? page.getByRole('region',{name:'产品档案信息'}).getByRole('button',{name:new RegExp(model)})
+   : page.getByRole('tab',{name:new RegExp(model)});
+ const confirm=page.getByRole('button',{name:unified?'确认占号':'确认批量占号',exact:true});
+ if(!unified) await page.getByRole('button',{name:'批量规划',exact:true}).click();
  for(const product of products)await page.getByRole('checkbox',{name:new RegExp(product.model)}).check();
- await page.getByRole('button',{name:'下一步',exact:true}).click();
+ const combined=await page.getByRole('region',{name:'项目选择',exact:true}).isVisible();
+ if(!combined) await page.getByRole('button',{name:'下一步',exact:true}).click();
  const fields=async(number,project)=>{
   await page.getByRole('combobox',{name:`第 ${number} 行主类别`,exact:true}).selectOption(String(main.id));
   await page.getByRole('combobox',{name:`第 ${number} 行项目明细`,exact:true}).selectOption(String(project.id));
@@ -35,17 +41,17 @@ module.exports=async function verify({page,app,source,workspace,evidence,databas
   const independent=page.getByRole('checkbox',{name:`第 ${number} 行独立占号`,exact:true});if(await independent.count())await independent.check();
  };
  await fields(1,projects[0]);await page.getByRole('button',{name:'添加项目',exact:true}).click();await fields(2,projects[1]);
- await page.getByRole('textbox',{name:'第 1 行备注',exact:true}).fill('型号A独立输入');await page.getByRole('tab',{name:new RegExp(products[1].model)}).click();await fields(1,projects[0]);
- await page.getByRole('tab',{name:new RegExp(products[0].model)}).click();assert.equal(await page.getByRole('textbox',{name:'第 1 行备注',exact:true}).inputValue(),'型号A独立输入');
+ await page.getByRole('textbox',{name:'第 1 行备注',exact:true}).fill('型号A独立输入');await modelSwitch(products[1].model).click();await fields(1,projects[0]);
+ await modelSwitch(products[0].model).click();assert.equal(await page.getByRole('textbox',{name:'第 1 行备注',exact:true}).inputValue(),'型号A独立输入');
  await page.getByRole('button',{name:'下一步',exact:true}).click();await expect(page.getByText('可占用',{exact:true})).toHaveCount(3);
- assert.equal(await page.getByRole('navigation',{name:'规划步骤'}).getByRole('button').count(),3);
- assert.equal(await page.getByRole('button',{name:'确认批量占号',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('navigation',{name:'规划步骤'}).getByRole('button').count(),combined?2:3);
+ assert.equal(await confirm.isDisabled(),true);
  // The saved step survives a real renderer reload; approval never does.
- await expect.poll(async()=>{const state=await request('/api/planning/drafts/batch');return state.draft?.input.step;}).toBe(3);
- await page.reload();await page.getByRole('button',{name:'批量规划',exact:true}).click();await page.getByRole('button',{name:'确认批量占号',exact:true}).waitFor();
- assert.equal(await page.getByRole('button',{name:'确认批量占号',exact:true}).isDisabled(),true);await expect(page.getByText('可占用',{exact:true})).toHaveCount(3);
+ await expect.poll(async()=>{const state=await request('/api/planning/drafts/'+(unified?'unified':'batch'));return state.draft?.input.step;}).toBe(3);
+ await page.reload();if(!unified) await page.getByRole('button',{name:'批量规划',exact:true}).click();await confirm.waitFor();
+ assert.equal(await confirm.isDisabled(),true);await expect(page.getByText('可占用',{exact:true})).toHaveCount(3);
  await page.screenshot({path:path.join(evidence,'Windows-确认需求-多型号三步确认.png'),fullPage:true});
- await page.getByRole('checkbox',{name:'已核对本次占号清单',exact:true}).check();await page.getByRole('button',{name:'确认批量占号',exact:true}).click();await page.getByText('成功 3 项',{exact:true}).waitFor();
+ await page.getByRole('checkbox',{name:'已核对本次占号清单',exact:true}).check();await confirm.click();await page.getByText('成功 3 项',{exact:true}).waitFor();
  const drawings=(await Promise.all(products.map(product=>request(`/api/drawings?productId=${product.id}`)))).flatMap(result=>result.items);assert.equal(drawings.length,3);assert.equal(new Set(drawings.map(drawing=>drawing.fullCode)).size,3);
  await page.getByRole('button',{name:`查看 ${products[0].model} 图号库`,exact:true}).click();const drawer=page.getByRole('complementary',{name:'图号详情',exact:true});await drawer.waitFor();assert.ok((await drawer.getByRole('heading').allTextContents()).some(text=>drawings.some(drawing=>drawing.productId===products[0].id&&drawing.fullCode===text)));await drawer.getByRole('button',{name:'关闭图号详情',exact:true}).click();
  await navigation.getByRole('button',{name:'图号规划 / 更新包材',exact:true}).click();await page.getByRole('region',{name:'本次占号结果',exact:true}).waitFor();await page.getByRole('button',{name:'生成文件',exact:true}).first().click();await page.getByRole('button',{name:'创建任务',exact:true}).click();

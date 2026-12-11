@@ -1,6 +1,7 @@
 import { displayFileName } from '../format/pdf-file-name';
 import {SuccessFeedback,useSuccessFeedback} from '../components/SuccessFeedback';
 import { QrPixelComparison } from '../components/QrPixelComparison';
+import { PRODUCT_PURPOSES_TABLE } from './products/product-table-layout';
 import { LayoutTable } from '../components/LayoutTable';
 import './v4-page-tables.css';
 import './qr-manual.css';
@@ -53,6 +54,7 @@ export interface ProductQrWorkspace {
   purposes: QrPurposeView[];
   purposeCell(product: ProductView, key: string, expand: () => void): ReactNode;
   details(product: ProductView): ReactNode;
+  refresh(): void;
   canAdd(product: ProductView): boolean;
   add(product: ProductView): void;
 }
@@ -201,7 +203,8 @@ export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productT
   const closeDetail = () => { detailRequestId.current++; setSelected(null); setError(''); };
   useModalFocus({panel:detailPanel,open:active&&Boolean(selected)&&!dialog,onClose:closeDetail});
   const purposeTable = (group:Group) => <div className="qr-subtable qr-manual-subtable">
-        <LayoutTable tableId="qr.purposes" columns={[
+        <LayoutTable tableId={renderProducts ? PRODUCT_PURPOSES_TABLE : "qr.purposes"}
+          showLayoutTools={!renderProducts} resetOnHeaderContextMenu={!renderProducts} columns={[
           {key:'purpose',label:'用途',width:160,minWidth:120,align:'center'},
           {key:'fileName',label:'关联文件',width:320,minWidth:180,align:renderProducts?'center':'left'},
           {key:'url',label:'网址',width:105,minWidth:88,align:'center'},
@@ -218,7 +221,7 @@ export function QrCodesPage({api: originalApi, initialQrCodeId,onOpened,productT
   const applicablePurpose = (product:ProductView) =>
     purposes.find(p=>p.status==='active'&&isQrPurposeApplicable(p,product.productCategory));
   const qrWorkspace:ProductQrWorkspace = {
-    codes:items,purposes,
+    codes:items,purposes,refresh:()=>void load(),
     purposeCell:(product,key,expand)=>purposeState(productGroup(product),key,expand),
     details:product=>purposeTable(productGroup(product)),
     canAdd:product=>Boolean(applicablePurpose(product)),

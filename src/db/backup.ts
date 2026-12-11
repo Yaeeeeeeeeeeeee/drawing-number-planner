@@ -25,6 +25,19 @@ export function isValidDatabaseBackup(path: string): boolean {
   }
 }
 
+/** Reserve an explicit destination for the same consistent SQLite snapshot used by backups. */
+export function createDatabaseSnapshot(database: PlannerDatabase, source: string, destination: string): void {
+  if (database.inTransaction) throw new Error('数据库快照必须在业务事务之外执行');
+  if (realpathSync(source) !== realpathSync(database.name)) throw new Error('快照源与当前数据库不一致');
+  closeSync(openSync(destination, 'wx'));
+  try {
+    database.prepare('VACUUM main INTO ?').run(destination);
+  } catch (error) {
+    unlinkSync(destination);
+    throw error;
+  }
+}
+
 export function createDatabaseBackup(
   database: PlannerDatabase,
   source: string,
@@ -34,8 +47,6 @@ export function createDatabaseBackup(
   dateKey?: string,
 ): string {
   mkdirSync(backupsDir, { recursive: true });
-  if (database.inTransaction) throw new Error('备份必须在业务事务之外执行');
-  if (realpathSync(source) !== realpathSync(database.name)) throw new Error('备份源与当前数据库不一致');
   const precise = timestamp(now);
   const stem = dateKey ? `${purpose}-${dateKey}-${precise.slice(9)}` : `${purpose}-${precise}`;
   let suffix = 0;
@@ -46,9 +57,8 @@ export function createDatabaseBackup(
       // Reserve the filename without overwriting an earlier backup. VACUUM INTO
       // reads a consistent SQLite snapshot, including committed WAL pages even
       // when another connection prevents a checkpoint.
-      closeSync(openSync(destination, 'wx'));
+      createDatabaseSnapshot(database, source, destination);
       owned = true;
-      database.prepare('VACUUM main INTO ?').run(destination);
       if (!isValidDatabaseBackup(destination)) {
         throw new Error('备份校验失败');
       }

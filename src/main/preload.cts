@@ -48,6 +48,9 @@ contextBridge.exposeInMainWorld('plannerDesktop', {
     if (!Number.isInteger(packageId) || Number(packageId) <= 0) return Promise.resolve({ ok: false, error: { code: 'INVALID_PACKAGE_ID', message: '外发压缩包编号无效' } });
     return ipcRenderer.invoke('planner:show-outbound-package-in-folder', packageId, partNumber);
   },
+  webExport(action: unknown, id?: unknown) {
+    return ipcRenderer.invoke('planner:web-export', action, id);
+  },
   getRecoveryStatus() { return ipcRenderer.invoke('planner:recovery-status'); },
   terminateTask() { return ipcRenderer.invoke('planner:recovery-terminate-task'); },
   reloadRenderer() { return ipcRenderer.invoke('planner:recovery-reload-renderer'); },

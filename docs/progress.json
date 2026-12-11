@@ -1,17 +1,15 @@
 {
-  "updatedAt": "2026-12-09T14:20:16+08:00",
-  "branch": "codex/lifecycle-v3-ui-release",
-  "lastCommit": "e2e9a4898745a9324118c62ba9f17f5c8e9c706a",
-  "execution": "生命周期 V3.0 U-01～U-06，软件 1.7.0，Schema30。",
-  "current": "六项 UI 收口已实施，正在执行发布候选回归。",
-  "recent": "隔离浏览器已验证列显隐、刷新恢复、三种宽度、替代状态、待确认和定稿证据。",
-  "next": "核对固定源码的完整回归、Windows 运行和安装证据，完成发布。",
+  "updatedAt": "2026-12-11T06:52:41+00:00",
+  "branch": "codex/web-desktop-export-01",
+  "lastCommit": "74d0ee58f9cf027498c38487db2959a3c075aefc",
+  "execution": "WEB-DESKTOP-EXPORT-01，V1.8.1 独立候选，Schema 30。",
+  "current": "完成桌面 Web 试用数据包本地导出及 Windows x64 候选构建。",
+  "recent": "模拟包独立解压并验证 71 张表及 5 项载荷。安装包在 Wine 安装并校验 358 个文件。",
+  "next": "由用户在 Windows 隔离环境实际验收。D04 Web 导入另行验证。",
   "blockers": [
-    "当前环境没有安装Adobe Illustrator，也未提供真实AIT；不能宣称真实版式、字体替代和PDF重新编辑验收。",
-    "用户本地正式业务库和物理DPI不在开发环境。",
-    "当前环境没有 Windows CI 或原生 Windows。用户本机隔离资料及实际安装仍需验收。"
+    "Windows 真机及 D04 Web 实际导入尚未验证。"
   ],
-  "tests": "250个Vitest文件2234项通过。Chromium全量35通过4失败，三项起点复现，一项同子集复跑通过。Typecheck、Build通过。",
+  "tests": "273 项相关 Vitest 回归通过。Linux Electron 实际导出、Typecheck、正式构建和 Wine 安装检查通过。",
   "completionRule": "仅功能实现且对应验收测试通过才记为已完成；未完成项保持真实剩余工作。",
   "items": [
     {
@@ -1051,6 +1049,22 @@
     "decisions": "both answered and implemented"
   },
   "taskLog": [
+    {
+      "at": "2026-12-11T06:52:41+00:00",
+      "message": "WEB-DESKTOP-EXPORT-01 在隔离数据验证 SQLite 快照、资料清单、取消和 ZIP 校验，未接触正式资料。"
+    },
+    {
+      "at": "2026-12-11T05:49:16+00:00",
+      "message": "PA-UI-20261211-01 完成产品档案历史识别抽屉、主子表布局与规则更新。保留现有后端契约；真实明细字段待批准。"
+    },
+    {
+      "at": "2026-12-10T10:09:13+00:00",
+      "message": "PLANNER-UNIFIED-FLOW-01 在 V1.8.0 候选基础上统一规划入口、两步配置及独立归档草稿恢复。版本 V1.8.1 候选，正式基线仍为 V1.7.0。"
+    },
+    {
+      "at": "2026-12-10T08:40:00+00:00",
+      "message": "V1.8.0 候选分支完成 U-07～U-10 实施，开始隔离回归与 Windows 候选包验证。V1.7.0 保持正式基线。"
+    },
     {
       "at": "2026-11-17T08:15:00+08:00",
       "message": "阶段4/5/6专项证据已整理；原始Excel25候选且原件SHA不变，完整串行回归开始；不宣称Windows通过。"
